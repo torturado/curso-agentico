@@ -1,0 +1,222 @@
+import { Aside } from '@/components/lesson/Aside'
+import { Figure, Objectives, Sources } from '@/components/lesson/Lesson'
+import { Predict } from '@/components/lesson/Predict'
+import { Quiz } from '@/components/lesson/Quiz'
+import { Exercise } from '@/components/exercise/Exercise'
+import { AgentLoopSimulator } from '@/widgets/harness/AgentLoopSimulator'
+
+<Objectives
+  items={[
+    'Explicar qué hace el modelo y qué hace tu código en cada vuelta del bucle.',
+    'Mirar una traza y decir cuál de cinco fallos de harness la ha producido.',
+    'Escribir un bucle que siempre termina, contesta cada tool_call y convierte cualquier fallo en algo que el modelo puede leer.',
+    'Elegir entre ReAct por prompt y tool calling nativo según el modelo que uses.',
+  ]}
+/>
+
+En el módulo anterior viste que el modelo solo escribe la *intención* de llamar a una herramienta. Alguien tiene que leer esa intención, comprobarla, ejecutarla, guardar el resultado y volver a preguntar al modelo. Ese alguien es el **harness**: el código que rodea al modelo y lo convierte en agente.
+
+Claude Code, Codex CLI, Gemini CLI y OpenCode son harnesses de terminal. LangGraph, Smolagents y Pydantic AI son bibliotecas para escribir el tuyo. Cursor y Antigravity los meten en un editor. Por dentro, todos hacen lo mismo que vas a escribir en este módulo.
+
+<Aside kind="libro">
+  El libro llama harness a todo el código que implementa el comportamiento del agente alrededor del LLM, y sostiene que todos comparten el mismo andamiaje (modelo, memoria, herramientas) con distinto sabor. Su agente de ejemplo, TinyAgent, es un harness escrito desde cero en Python.
+</Aside>
+
+## Una vuelta del bucle
+
+Cada vuelta tiene cinco pasos. Solo el segundo lo hace el modelo.
+
+1. **Montar la petición.** El harness junta el prompt de sistema, las definiciones de herramientas y todo el historial, y lo envía.
+2. **Generar.** El modelo devuelve un mensaje `assistant`: texto, una o varias `tool_calls`, o ambas cosas.
+3. **Decidir si ha terminado.** Con tool calling nativo, una respuesta sin `tool_calls` es la respuesta final.
+4. **Ejecutar cada llamada.** Parsear `arguments`, validarlos, ejecutar la función y capturar cualquier error.
+5. **Devolver los resultados.** Un mensaje `tool` por llamada, con su `tool_call_id`, añadido al historial. Y vuelta al paso 1.
+
+En código, el esqueleto cabe en una pantalla:
+
+```js
+for (let step = 0; step < maxSteps; step += 1) {
+  const reply = await model.chat(history)          // 1 y 2
+  history.push(reply)
+  if (!reply.tool_calls?.length) return { status: 'completed', answer: reply.content }  // 3
+  for (const call of reply.tool_calls) {           // 4
+    const content = await runTool(tools, call)     // valida, ejecuta y nunca lanza
+    history.push({ role: 'tool', tool_call_id: call.id, content })  // 5
+  }
+}
+return { status: 'max_steps', answer: null }
+```
+
+Parece poco, y lo es. Lo difícil no es escribirlo, sino no saltarse ninguna de sus guardas. Las vas a romper una a una.
+
+<Predict
+  id="harness-sin-resultado"
+  question="Un harness ejecuta la herramienta pero no añade el resultado al historial. ¿Qué pasa cuando vuelve a llamar al modelo a través de una API compatible con OpenAI?"
+  options={[
+    'El modelo pide otra vez la misma herramienta, y así sin fin.',
+    'El modelo se inventa el resultado y responde.',
+    'La API rechaza la petición con un error 400.',
+    'Nada: el modelo recuerda el resultado de la llamada anterior.',
+  ]}
+  answer={2}
+>
+  La API comprueba que cada `tool_call` del asistente tenga su mensaje `tool` con el mismo `tool_call_id` antes de que la conversación siga, y rechaza la petición si falta. Anthropic aplica la misma regla a sus bloques `tool_use` y `tool_result`. Con un modelo sin tool calling nativo, donde nadie hace esa comprobación, lo habitual es la primera opción: el modelo no ve resultado y repite la llamada. La última opción nunca ocurre: el modelo no guarda nada entre llamadas.
+</Predict>
+
+## El simulador
+
+El agente atiende a un cliente que pregunta cuánto le cuesta enviar su último pedido. Tiene dos herramientas, `buscar_ultimo_pedido` y `cotizar_envio`, y el usuario hace dos preguntas seguidas. El modelo está guionizado: es una función de los mensajes que recibe, así que reacciona a lo que haga tu harness igual que reaccionaría uno real, pero siempre de la misma forma.
+
+Fíjate en un detalle del guion: la primera vez, el modelo escribe el peso como `"2,4 kg"`, en texto y con coma decimal, que es como lo escribiría alguien en España. Es el tipo de error que los modelos reales cometen a diario.
+
+<Figure caption="Recorre primero la traza con el harness correcto. Después apaga un interruptor cada vez, empezando por «Validar argumentos», y mira la pestaña «Lo que recibe el modelo» en el paso donde algo cambia. Los tokens se cuentan con el tokenizador o200k_base sobre el JSON enviado.">
+  <AgentLoopSimulator />
+</Figure>
+
+## Cinco guardas que el harness no puede saltarse
+
+Cada interruptor del simulador es una guarda. Cuando falta una, la traza deja una firma reconocible. Aprender esas firmas es lo que te permite depurar un agente leyendo su trayectoria en vez de retocar el prompt a ciegas.
+
+### 1. Un límite de pasos
+
+Sin `max_steps`, un modelo que insiste en una herramienta caída repite la llamada indefinidamente y cada vuelta reenvía todo el historial. El límite no es una sugerencia para el modelo: es una garantía del harness. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`) para que quien llamó sepa que no hay respuesta, en vez de recibir un silencio.
+
+**Firma en la traza:** la misma `tool_call` repetida con los mismos argumentos y el número de tokens enviados creciendo en cada paso.
+
+<Predict
+  id="harness-quien-para"
+  question="El servicio de tarifas está caído y cada llamada devuelve un 503. ¿Quién debe decidir que el agente deje de intentarlo?"
+  options={[
+    'El modelo, en cuanto vea el error.',
+    'El harness, con un límite que no depende del modelo.',
+    'El servicio de tarifas, cuando vuelva a funcionar.',
+  ]}
+  answer={1}
+>
+  Un buen modelo suele rendirse tras dos o tres errores, pero «suele» no es una garantía. El harness es el único que puede asegurarlo, con un límite de pasos y, en producción, también de tokens y de tiempo. Activa «El servicio de tarifas está caído» y apaga el límite en el simulador: el modelo guionizado insiste, como haría uno real en un mal día.
+</Predict>
+
+### 2. Validar los argumentos
+
+`arguments` llega como texto JSON escrito por el modelo. Puede ser JSON inválido, puede faltar un campo o puede traer `"2,4 kg"` donde el esquema pide un número. Valida contra el JSON Schema de la herramienta con una biblioteca (Ajv en JavaScript, jsonschema o Pydantic en Python), nunca con expresiones regulares. Si falla, no ejecutes nada y devuelve un error que diga qué campo está mal: es la información que el modelo necesita para corregirse en el paso siguiente.
+
+**Firma en la traza:** sin validación, el error aparece *dentro* de la herramienta, con un mensaje de JavaScript (`toFixed is not a function`) que el modelo entiende peor que «peso_kg debe ser de tipo number».
+
+### 3. Capturar las excepciones
+
+Las herramientas fallan: timeouts, permisos, bugs. Si la excepción sube hasta el bucle, el proceso del agente se cae, el usuario no recibe nada y pierdes la trayectoria. Captura todo lo que lance una herramienta y conviértelo en un mensaje `tool` con el error.
+
+**Firma en la traza:** la ejecución termina en mitad de un paso, justo después de una herramienta, sin respuesta final.
+
+### 4. Devolver cada resultado con su `tool_call_id`
+
+El modelo no ve lo que ejecutas. Solo sabe lo que pasó si añades un mensaje `tool` por cada llamada, con el mismo `tool_call_id`, y en el mismo orden. Si una respuesta trae varias `tool_calls`, contéstalas todas antes de volver al modelo.
+
+**Firma en la traza:** un 400 de la API, o, con modelos sin tool calling nativo, la misma llamada repetida porque el modelo no ve su resultado.
+
+### 5. Reenviar la conversación
+
+El modelo no tiene memoria. Cada petición es independiente y lo único que sabe es lo que va en ella. Si tu harness crea una lista de mensajes nueva para cada pregunta del usuario, la segunda pregunta («¿Y si lo envío a Bilbao?») llega sin el pedido, sin el almacén y sin el peso.
+
+**Firma en la traza:** el modelo pregunta por datos que el usuario ya dio, o los vuelve a buscar con herramientas.
+
+<Aside kind="propia">
+  Reenviar todo tiene un coste: el paso *n* envía de nuevo todos los anteriores, así que los tokens de entrada acumulados crecen más rápido que el número de pasos. Mira el contador del simulador con el servicio caído y sin límite. La caché de prefijo, que verás en el módulo 5, es lo que hace asumible ese coste, y solo funciona si el historial se añade por el final y nunca se reescribe.
+</Aside>
+
+## De dónde viene el bucle: ReAct
+
+El patrón tiene nombre. **ReAct** (Yao y otros, 2022) intercala razonamiento y acción: el modelo escribe un *Thought*, después una *Action*, recibe una *Observation* y repite hasta dar la respuesta. Antes de que los modelos se entrenaran para llamar a herramientas, todo esto se hacía con un prompt y un formato de texto que el harness parseaba:
+
+```text
+Thought: Necesito el peso del pedido antes de cotizar.
+Action: {"tool": "buscar_ultimo_pedido", "kwargs": {"cliente_id": "C-1042"}}
+```
+
+El harness cortaba la generación ahí, ejecutaba la acción y añadía un mensaje de usuario con `Observation: {...}`. Ese modo sigue siendo útil con modelos que no tienen tool calling nativo, y tiene sus propias reglas:
+
+- Un *Thought* y una *Action* por turno, ni más ni menos.
+- El modelo nunca escribe su propia *Observation*. Si lo hace, se la está inventando. Corta la generación con una secuencia de parada antes de que pueda hacerlo.
+- La respuesta final sale por una herramienta `final_answer`, para que terminar sea una acción explícita y parseable.
+- La observación vuelve como mensaje `user`, porque un modelo sin entrenamiento de herramientas no sabe qué es el rol `tool`.
+
+Con un modelo que sí tiene tool calling nativo, como todos los modelos actuales de las grandes APIs y los abiertos recientes (Qwen3.8, Qwen4, gpt-oss), **quita el prompt de ReAct**. El razonamiento va en los tokens de pensamiento del modelo, las acciones en `tool_calls`, los resultados en mensajes `tool`, y una respuesta sin llamadas es el final.
+
+<Aside kind="libro">
+  El libro recomienda tool calling nativo siempre que el modelo lo tenga, porque los modelos entrenados para ello son más estables y generalizan mejor que los que siguen un formato pedido por prompt.
+</Aside>
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  Con GPT-6.2 Astra y GPT-6.2 Sol (`gpt-6.2-astra`, `gpt-6.2-sol`), OpenAI exige la Responses API para llamar a herramientas. Ahí la llamada llega como un elemento `function_call` con `call_id`, y el resultado se devuelve como `function_call_output` con el mismo `call_id`. Anthropic usa bloques `tool_use` y `tool_result` con `tool_use_id`. Cambian los nombres; el bucle y sus cinco guardas son los mismos.
+</Aside>
+
+## La trayectoria es tu depurador
+
+Guarda cada paso completo: lo que se envió, lo que respondió el modelo, qué herramienta se ejecutó con qué argumentos, qué devolvió y cuántos tokens costó. Cuando un agente falle, lee esa trayectoria antes de tocar el prompt. Casi siempre encontrarás una de las cinco firmas de arriba, y casi nunca se arreglan en el prompt.
+
+Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 vas a recortar y resumir el historial para que quepa en la ventana; la trayectoria completa tiene que sobrevivir a ese recorte.
+
+<Exercise id="bucle-del-agente" title="Ejercicio: arregla el bucle">
+  El código inicial funciona en el caso feliz: pide al modelo, ejecuta y repite. Tiene varios de los fallos que acabas de ver, y alguno más. Ejecuta los tests, lee qué falla y corrígelo hasta que pasen todos.
+
+  `runAgent` recibe `model.chat(messages)`, que devuelve un mensaje `assistant`; `tools`, un objeto con funciones por nombre que pueden ser `async` y pueden lanzar errores; `messages`, el historial inicial, y `maxSteps`. Devuelve `status` (`'completed'` o `'max_steps'`), `answer` y el historial completo en `messages`.
+</Exercise>
+
+<Quiz
+  id="el-harness"
+  questions={[
+    {
+      question: 'En una traza, el modelo llama tres veces seguidas a buscar_ultimo_pedido con los mismos argumentos, y los mensajes enviados al modelo no contienen ningún mensaje tool. El modelo no tiene tool calling nativo. ¿Qué guarda falta?',
+      options: [
+        { text: 'El límite de pasos.', why: 'El límite acabaría cortando la repetición, pero no es lo que la provoca. Sin mensajes tool, el modelo nunca ve el resultado.' },
+        { text: 'Devolver cada resultado al historial.', correct: true, why: 'El modelo repite la llamada porque no ve su resultado. Con una API nativa verías un 400; con ReAct por prompt, esta repetición.' },
+        { text: 'La validación de argumentos.', why: 'Los argumentos son correctos y la herramienta se ejecuta. El problema está después.' },
+        { text: 'Reenviar la conversación entre turnos.', why: 'Eso afecta a preguntas posteriores del usuario, no a la repetición dentro de un mismo turno.' },
+      ],
+    },
+    {
+      question: '¿Cuándo termina un turno en un harness con tool calling nativo?',
+      options: [
+        { text: 'Cuando el modelo llama a una herramienta final_answer.', why: 'Esa es la convención de ReAct por prompt. Con tool calling nativo no hace falta una herramienta especial.' },
+        { text: 'Cuando la respuesta no trae tool_calls, o cuando se alcanza el límite de pasos.', correct: true, why: 'Una respuesta sin llamadas es la respuesta final. El límite es la otra salida, y el resultado tiene que decir que el turno no se completó.' },
+        { text: 'Cuando el modelo escribe «Respuesta final:» en el texto.', why: 'Parsear frases del texto es frágil y el modelo puede escribirla en mitad de un razonamiento.' },
+        { text: 'Cuando finish_reason es "length".', why: '"length" significa que la respuesta se cortó por el límite de tokens de salida: es un error que hay que tratar, no un final correcto.' },
+      ],
+    },
+    {
+      question: 'Una herramienta lanza una excepción porque recibe "2,4 kg" en un campo numérico. ¿Qué debe hacer el harness?',
+      options: [
+        { text: 'Dejar que la excepción suba para que quede en el log.', why: 'El proceso se cae, el usuario no recibe nada y el modelo no tiene ocasión de corregirse.' },
+        { text: 'Reintentar la misma llamada hasta que funcione.', why: 'Con los mismos argumentos fallará igual. Quien puede corregirlos es el modelo, si ve el error.' },
+        { text: 'Devolver el error como mensaje tool y dejar que el modelo lo corrija; mejor aún, haberlo detectado antes validando el esquema.', correct: true, why: 'Validar evita ejecutar con datos malos y da un mensaje claro. Capturar excepciones cubre lo que la validación no puede prever.' },
+        { text: 'Convertir el valor a número dentro del harness y seguir.', why: 'Adivinar qué quiso decir el modelo esconde errores. Si quieres aceptar formatos flexibles, hazlo de forma explícita dentro de la herramienta y documéntalo en su descripción.' },
+      ],
+    },
+    {
+      question: 'Con un modelo con tool calling nativo, ¿qué haces con el prompt de ReAct (Thought, Action, Observation)?',
+      options: [
+        { text: 'Mantenerlo, porque mejora el razonamiento.', why: 'El modelo ya razona en sus tokens de pensamiento y emite acciones en tool_calls. El prompt de ReAct compite con el formato para el que se entrenó.' },
+        { text: 'Quitarlo: las acciones van en tool_calls, los resultados en mensajes tool y una respuesta sin llamadas es el final.', correct: true, why: 'Es la recomendación del libro, y la de los proveedores.' },
+        { text: 'Mantenerlo, pero devolver las observaciones como mensajes user.', why: 'Mezclas dos protocolos. Con tool calling nativo, los resultados van en el rol tool.' },
+      ],
+    },
+    {
+      question: 'El usuario pregunta «¿Y a Bilbao?» y el agente responde que no sabe de qué pedido le habla, aunque en el turno anterior lo encontró. ¿Dónde está el fallo?',
+      options: [
+        { text: 'El modelo olvidó el pedido: hay que usar uno con más contexto.', why: 'El modelo no olvida ni recuerda: solo ve lo que le envías. Una ventana mayor no sirve si el harness no envía el turno anterior.' },
+        { text: 'El harness empezó un historial nuevo con la segunda pregunta.', correct: true, why: 'Es la firma de no reenviar la conversación: el modelo pregunta por datos que el usuario ya dio.' },
+        { text: 'Falta la validación de argumentos.', why: 'No se llega a llamar a ninguna herramienta con argumentos erróneos.' },
+        { text: 'max_steps es demasiado bajo.', why: 'El turno termina en un paso y por decisión del modelo, no por el límite.' },
+      ],
+    },
+  ]}
+/>
+
+<Sources
+  items={[
+    { title: 'ReAct: Synergizing Reasoning and Acting in Language Models', by: 'Yao y otros, 2022', url: 'https://arxiv.org/abs/2210.03629', note: 'El patrón Thought, Action, Observation.' },
+    { title: 'Function calling', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/function-calling', note: 'function_call y function_call_output en la Responses API; modo strict.' },
+    { title: 'Handle tool calls', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls', note: 'Bloques tool_use y tool_result, is_error y dónde van los resultados.' },
+    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro, con TinyAgent, el harness que construye capítulo a capítulo.' },
+  ]}
+/>
