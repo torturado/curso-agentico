@@ -65,3 +65,27 @@ export function validateArguments(schema: ToolSchema, args: JsonObject): Validat
 export function toObservation(result: JsonValue): string {
   return typeof result === 'string' ? result : JSON.stringify(result)
 }
+
+/*
+ * Observation texts for each failure. The harness and the widgets that show
+ * single calls use the same wording, so a learner sees one message per failure.
+ */
+export function unknownToolObservation(name: string, available: ReadonlyArray<string>): string {
+  return `Error: la herramienta "${name}" no existe. Herramientas disponibles: ${available.join(', ')}.`
+}
+
+export function malformedArgumentsObservation(parseError: string): string {
+  return `Error: ${parseError}. Vuelve a llamar a la herramienta con JSON válido.`
+}
+
+export function invalidArgumentsObservation(name: string, errors: ReadonlyArray<string>): string {
+  return `Error: argumentos no válidos para ${name}: ${errors.join('; ')}. Corrige los argumentos y vuelve a llamar a la herramienta.`
+}
+
+export function describeError(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+}
+
+export function toolErrorObservation(name: string, description: string): string {
+  return `Error al ejecutar ${name}: ${description}`
+}

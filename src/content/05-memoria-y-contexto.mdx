@@ -1,1 +1,363 @@
-Este módulo está en preparación.
+import { Aside } from '@/components/lesson/Aside'
+import { Figure, Objectives, Sources } from '@/components/lesson/Lesson'
+import { Predict } from '@/components/lesson/Predict'
+import { Quiz } from '@/components/lesson/Quiz'
+import { Exercise } from '@/components/exercise/Exercise'
+import { MemoryStrategies } from '@/widgets/memoria-y-contexto/MemoryStrategies'
+import { PrefixCacheLab } from '@/widgets/memoria-y-contexto/PrefixCacheLab'
+import { RetrievalLab } from '@/widgets/memoria-y-contexto/RetrievalLab'
+
+<Objectives
+  items={[
+    'Elegir la memoria a corto plazo de una sesión (historial completo, recorte o resumen) y predecir qué olvida cada opción.',
+    'Ordenar el contexto en estático, estable y dinámico, y calcular cuánto de cada llamada sale de la caché y cuánto cuesta.',
+    'Repartir la ventana de contexto entre la entrada, el razonamiento y la respuesta.',
+    'Ajustar el umbral, k y MMR para que la recuperación no traiga documentos irrelevantes ni duplicados.',
+  ]}
+/>
+
+En el módulo 4, la quinta guarda del harness era reenviar la conversación: el modelo no recuerda nada y solo sabe lo que va en cada petición. Este módulo trata de lo que pasa cuando esa conversación crece. La ventana tiene un límite, cada token se paga en cada llamada y un contexto largo se lee peor. El harness tiene que decidir qué vuelve a entrar, en qué orden y qué va a buscar fuera.
+
+A esa decisión se le llama **ingeniería de contexto**. La ingeniería de prompts mejora el prompt de sistema y el del usuario; la de contexto mejora todo lo que entra en la llamada: instrucciones, definiciones de herramientas, historial, documentos recuperados y el formato que pides a la salida.
+
+<Aside kind="libro">
+  El libro define la ingeniería de contexto como encontrar el contexto que da la mejor salida para una tarea: la información correcta, en el sitio correcto y con el formato correcto. Y la llama sobre todo un problema de arquitectura, porque hay que registrar, guardar y recuperar todo lo que existe o se genera.
+</Aside>
+
+## El modelo no recuerda: tú decides qué vuelve a entrar
+
+Un LLM no guarda estado entre llamadas. ChatGPT o Claude parecen recordar porque son un modelo rodeado de memoria y herramientas; un modelo que sirves tú no puede recordar tu nombre de una petición a la siguiente. Lo que llamamos memoria es lo que el harness vuelve a poner en el prompt.
+
+<Predict
+  id="memoria-donde-esta-el-dato"
+  question="En el turno 2, un cliente dice que en casa hay alergia a los frutos secos. En el turno 20, el harness llama al modelo a través de Chat Completions. ¿Dónde está ese dato en ese momento?"
+  options={[
+    'En los pesos del modelo, que se ajustan un poco durante la conversación.',
+    'En la caché de prefijo del proveedor, que guarda lo que ya se le envió.',
+    'Solo en los mensajes que el harness envía en esa petición: si no van, el modelo no lo sabe.',
+    'En la sesión que la API mantiene abierta para tu clave.',
+  ]}
+  answer={2}
+>
+  Los pesos no cambian al usar el modelo, y Chat Completions no guarda nada entre peticiones: cada una es independiente. La caché de prefijo reutiliza el *cálculo* de un comienzo de prompt idéntico a otro anterior, pero no añade información. Si el mensaje del turno 2 no va en la petición, no hay nada que reutilizar. Lo verás en la sección sobre la caché.
+</Predict>
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  La Responses API de OpenAI puede encadenar respuestas con `previous_response_id`, y entonces no reenvías tú el historial. El modelo lo recibe igual en cada llamada: OpenAI factura como entrada todos los tokens anteriores de la cadena. Cambia quién monta la petición, no lo que el modelo tiene que leer.
+</Aside>
+
+El libro describe la memoria como un ciclo de cuatro decisiones: qué escribir, cómo guardarlo, qué leer en cada llamada y qué olvidar. Cada una cambia el comportamiento del agente.
+
+### Cuatro tipos de memoria
+
+La clasificación que usa el libro viene de CoALA (Sumers y otros, 2023). Es conceptual: puedes guardarlo todo junto o en bases separadas. Sirve para preguntarte qué memoria necesita tu agente y dónde la pones.
+
+| Tipo | Qué guarda | En el asistente de la tienda | Dónde vive |
+|---|---|---|---|
+| De trabajo (corto plazo) | Lo que pasa en la sesión: mensajes, llamadas, resultados y razonamiento | Los turnos de la conversación de hoy | La lista de mensajes |
+| Episódica | Lo que hizo el agente antes y cómo salió | Que C-1042 ya pidió el año pasado una cesta sin frutos secos | Trayectorias guardadas, una base vectorial |
+| Semántica | Conocimiento del mundo o de la empresa | Las políticas de devolución y de envío | Una base de documentos para recuperar |
+| Procedimental | Cómo se hacen las cosas | «Usa las herramientas; no inventes precios» | El prompt de sistema y los pesos |
+
+<Aside kind="libro">
+  El libro añade la memoria paramétrica, lo que el modelo aprendió al entrenarse. Se le pueden añadir datos con un ajuste fino, pero el libro lo considera poco estable: no puedes predecir qué datos conserva y cuáles reconstruye mal.
+</Aside>
+
+## La ventana se reparte entre lo que entra y lo que sale
+
+La ventana de contexto es el máximo de tokens de una petición, y cuenta la entrada y la salida juntas. Si el modelo razona, sus tokens de razonamiento también son salida y también ocupan ventana. Cuando el historial crece pasan dos cosas, en este orden: primero la respuesta sale cortada, porque queda poco sitio para generar; después la entrada sola ya no cabe y no hay respuesta.
+
+Por eso el presupuesto de la entrada no es la ventana, sino lo que queda después de reservar la salida:
+
+```text
+entrada máxima = ventana − (tokens de respuesta + tokens de razonamiento)
+```
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  GPT-6.2 Sol (`gpt-6.2-sol`) tiene una ventana de 1.050.000 tokens: como mucho 922.000 de entrada y 128.000 de salida, que suman la ventana exacta. OpenAI documenta que la ventana incluye entrada, salida y razonamiento. Llenarla también encarece: por encima de 272.000 tokens de entrada, toda la petición paga el doble por la entrada y 1,5 veces por la salida. Si sirves Qwen3.8-27B, su ventana nativa es de 262.144 tokens, y el reparto entre entrada y salida lo haces tú.
+</Aside>
+
+## Memoria a corto plazo: qué vuelve en cada llamada
+
+Hay tres familias de estrategias, y una variante de la última que conviene conocer porque falla de una forma traicionera:
+
+- **Historial completo.** Envías todo. Es lo correcto en sesiones cortas y deja de serlo en cuanto no cabe.
+- **Recorte** (*trimming*). Cuando no cabe, quitas lo más antiguo hasta que cabe, y siempre conservas el prompt de sistema. Es fácil y su tamaño es previsible, pero puede perder lo que se dijo al principio: un nombre, el objetivo, una restricción.
+- **Resumen acumulado y turnos recientes.** Un modelo, el mismo o uno más barato, mantiene un resumen de los turnos antiguos que se actualiza con cada bloque nuevo, y los turnos recientes van tal cual.
+- **Resumen de resúmenes.** Para que el resumen no crezca, cada vez se vuelve a resumir el anterior junto con lo nuevo, con un tamaño fijo.
+
+<Predict
+  id="memoria-resumen-de-resumenes"
+  question="Para que el resumen no crezca, un harness vuelve a resumir cada cuatro turnos el resumen anterior junto con los turnos nuevos, en menos de 40 palabras. ¿Qué le pasa a una restricción que el cliente dio en el turno 2?"
+  options={[
+    'Se conserva siempre: un buen resumidor no descarta una restricción.',
+    'Se pierde en la primera pasada, porque el resumidor solo mira los turnos nuevos.',
+    'Puede perderse en cualquier pasada: cada una vuelve a decidir qué cabe en 40 palabras sin saber qué hará falta después.',
+    'Pasa al prompt de sistema, que es donde se guardan las restricciones.',
+  ]}
+  answer={2}
+>
+  Cada pasada comprime algo que ya estaba comprimido. El libro lo llama sobrecompresión: volver a resumir resúmenes frena el crecimiento, pero acaba perdiendo datos importantes. En el simulador, el primer resumen conserva la alergia y el segundo ya no, porque, al reescribirlo en menos de 40 palabras, el resumidor da prioridad a las decisiones nuevas (Bilbao, la cesta, sin alcohol).
+</Predict>
+
+El simulador reproduce una conversación de 20 turnos con el asistente de la tienda. En el turno 2, el cliente avisa de la alergia; en el 20, pide un dulce de Navidad. El modelo está guionizado: si algún mensaje de los que recibe menciona los frutos secos, descarta los dulces que los llevan; si no, recomienda un turrón de almendra.
+
+<Figure caption="Empieza con la ventana en 2000 tokens y el razonamiento activado, y compara las cuatro estrategias. Después mueve la ventana y apaga el razonamiento: busca el punto en el que el recorte empieza a recordar y fíjate en que el resumen de resúmenes falla aunque haya sitio. La pestaña «Resúmenes» enseña qué se perdió en cada pasada. Los tokens se cuentan con o200k_base sobre el JSON de cada mensaje.">
+  <MemoryStrategies />
+</Figure>
+
+Fíjate en tres cosas:
+
+- **El recorte olvida en cuanto el turno 2 queda fuera.** A veces un dato antiguo sobrevive por casualidad, porque el asistente lo repitió en una respuesta posterior que sigue dentro. No cuentes con ello.
+- **El resumen acumulado conserva la alergia porque su instrucción lo pide.** «Conserva nombres, datos, decisiones y restricciones» no es decoración: es la diferencia entre las dos estrategias de resumen.
+- **El razonamiento también ocupa ventana.** Con él activado, la misma ventana deja menos sitio a la entrada y el recorte tiene que tirar más historial.
+
+El libro resume la elección así:
+
+| Situación | Estrategia |
+|---|---|
+| Conversaciones cortas | Historial completo |
+| Largas, donde solo importa lo reciente | Recorte, conservando siempre el prompt de sistema |
+| Largas, donde importan datos del principio | Resumen acumulado y turnos recientes en crudo |
+| Secuencias largas de acciones autónomas | Resumen, o memoria episódica a largo plazo |
+| En todos los casos | Guardar además la trayectoria cruda |
+
+<Aside kind="libro">
+  Tras muchos turnos, comprueba que los datos clave del principio (nombres, objetivos, restricciones) siguen en el resumen, y no encadenes resúmenes de resúmenes sin esa comprobación. Tampoco des por hecho que los mensajes llegan en parejas usuario y asistente: un agente encadena varios mensajes assistant y tool seguidos, y tu código de memoria tiene que funcionar con cualquier secuencia.
+</Aside>
+
+<Aside kind="aviso">
+  No dejes que la memoria reescriba el prompt de sistema. La implementación de resumen del libro guarda el resumen en el rol system y sustituye con él toda la lista de mensajes; el propio libro advierte de que así se borran las definiciones de herramientas cuando van descritas en ese prompt, como en ReAct por prompt (módulo 4), y con ellas cualquier instrucción. Actualiza solo una sección o, como en el simulador, pon el resumen en un mensaje aparte detrás del prompt de sistema, que no se toca.
+</Aside>
+
+### La trayectoria cruda va aparte
+
+Recortar y resumir cambia lo que *envías*, no lo que *guardas*. Guarda la trayectoria completa y sin procesar aparte de la memoria que mandas al modelo: es lo que lees para depurar (módulo 4) y lo que usarás para evaluar (módulo 9). Si un resumen pierde un dato, la trayectoria es la única forma de saber cuál y cuándo.
+
+## Más contexto no es mejor contexto
+
+Con ventanas de un millón de tokens es tentador meterlo todo y olvidarse de recortar o de recuperar. El libro rechaza esa idea con pruebas:
+
+- **Needle in a haystack** esconde un dato en un texto largo y pide encontrarlo. La precisión cae con la longitud, y más cuando el dato está en medio. Pero solo mide encontrar, no razonar.
+- **RULER** (Hsieh y otros, 2024) añade tareas de seguir cadenas y de agregar datos. Modelos que aprobaban la prueba anterior caían de forma notable al crecer el contexto.
+- **Context rot** (Hong, Troynikov y Huber, Chroma, 2025): el rendimiento empeora al aumentar los tokens de entrada, incluso en tareas sencillas. Hasta una ventana llena de información buena es difícil de filtrar.
+- **Lost in the middle** (Liu y otros, 2023): los modelos atienden más al principio y al final del prompt y pierden lo que queda en medio, como el efecto de posición serial en la memoria humana.
+
+La regla práctica: pon las instrucciones críticas y las pruebas clave al principio o al final, nunca enterradas en medio, y mantén el contexto corto, porque el efecto crece con la longitud.
+
+<Aside kind="libro">
+  El libro concluye que volcarlo todo en una ventana de dos millones de tokens es «una receta para el fracaso»: cada token se procesa, así que sube la latencia; un contexto largo necesita más memoria, así que sube el coste; y la calidad baja.
+</Aside>
+
+## La caché de prefijo
+
+<Predict
+  id="memoria-hora-en-el-sistema"
+  question="Tu harness pone la hora actual, con segundos, en la primera línea del prompt. Cada petición tiene 30.000 tokens y, salvo la hora y el mensaje nuevo del final, es idéntica a la anterior. ¿Cuántos tokens se reutilizan de la caché?"
+  options={[
+    'Casi todos: solo cambian unos pocos tokens.',
+    'Todos menos los de la primera línea.',
+    'Ninguno: la caché reutiliza un comienzo idéntico, y el cambio está en el primer token.',
+    'Depende de cuántos mensajes tenga el historial.',
+  ]}
+  answer={2}
+>
+  La caché guarda el cálculo de un prefijo: los primeros tokens, exactamente iguales y en el mismo orden. Desde el primer token distinto se recalcula todo lo que sigue, aunque sea idéntico a la llamada anterior. Una hora con segundos en la primera línea rompe la caché en cada llamada.
+</Predict>
+
+Al procesar un prompt, el modelo calcula para cada token unos vectores, las claves y los valores de la atención (K y V), que consultan los tokens posteriores. Esos vectores dependen de todo lo que va antes. Si el comienzo de una petición es idéntico byte a byte al de una anterior, el proveedor reutiliza lo calculado y solo procesa lo nuevo. Esa es la caché de prefijo, que también verás llamada *KV cache* o *prompt caching*: los tokens reutilizados se cobran con un descuento grande y la respuesta empieza antes.
+
+Para aprovecharla hay dos reglas:
+
+1. **Lo que quieres reutilizar tiene que ser idéntico.** Con los métodos actuales, cambiar un solo token rompe la caché a partir de él.
+2. **Lo nuevo se añade al final.** Así, en cada llamada todo lo anterior sale de la caché y solo se calcula lo último.
+
+De ahí sale el orden del contexto. Separa lo que cambia a distinto ritmo y ponlo de más estable a menos:
+
+| Sección | Cambia | Qué lleva |
+|---|---|---|
+| Estática | Nunca | Prompt de sistema, definiciones de herramientas, políticas |
+| Estable | De vez en cuando | El resumen compactado, el plan, las preferencias del usuario |
+| Dinámica | En cada paso | Los mensajes recientes y los resultados de herramientas |
+
+Y sus consecuencias: nada que cambie en cada llamada dentro del prompt de sistema (ni horas, ni identificadores de petición, ni un orden aleatorio); si el modelo necesita la hora, mándala en el mensaje nuevo, al final. No reordenes ni edites mensajes anteriores ni definiciones de herramientas a mitad de sesión. Y cuando compactes, encoge solo la parte dinámica, para que la estática y la estable sigan saliendo de la caché.
+
+<Aside kind="libro">
+  El libro llama a la gestión de la caché una restricción clave de diseño para los agentes, sobre todo los de código, y optimizar para la caché KV, una responsabilidad de quien los construye: decide la velocidad y el coste de cada paso. La división en secciones estática, estable y dinámica, con la compactación limitada a la dinámica, también es suya.
+</Aside>
+
+<Figure caption="Pulsa «Siguiente llamada» varias veces y mira cómo crece la parte verde. Después prueba los cambios de uno en uno (la hora en el prompt de sistema, reordenar, actualizar el resultado antiguo, compactar) y compara el coste de cada llamada. Prueba también a compactar con el resumen dentro del prompt de sistema. El laboratorio compara cada petición con todas las anteriores por segmentos completos, supone que la caché sigue viva y envía primero las herramientas, después el sistema y después los mensajes, como Anthropic, y como OpenAI cuando el prompt de sistema va en un mensaje developer al principio de input.">
+  <PrefixCacheLab />
+</Figure>
+
+Tres cosas que se ven en el laboratorio:
+
+- **Con la caché funcionando, cada llamada cuesta en torno a una décima parte** de lo que costaría sin ella, aunque el prompt no deje de crecer.
+- **Una caché rota sale más cara que no tener caché.** Con GPT-6.2 Sol, lo que no se lee de la caché se escribe en ella, a 1,25 veces el precio normal, y si la llamada siguiente vuelve a cambiar el principio, nunca se reutiliza.
+- **Dónde compactas importa.** Con el resumen en un mensaje aparte, la compactación rompe la caché una vez, a partir del resumen, y la parte estática sigue en verde. Con el resumen dentro del prompt de sistema, solo quedan iguales las herramientas, que no llegan al mínimo de 1024 tokens, y se recalcula todo.
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  GPT-6.2 Sol cuesta, por millón de tokens, 2 $ de entrada, 0,10 $ leídos de la caché y 2,50 $ escritos en ella con la vida por defecto de 30 minutos, y 10 $ de salida. OpenAI solo guarda prefijos de al menos 1024 tokens. En su modo implícito, el que usa el laboratorio, pone el punto de corte al final del último mensaje de usuario o de herramienta, así que escribe todo lo que no ha podido leer. Con GPT-6.2, el parámetro `instructions` se coloca detrás de `input` y nunca se lee de la caché, así que un prompt de sistema reutilizable va en un mensaje `developer` al principio de `input`. En la API de Anthropic, la escritura cuesta 1,25 veces la entrada con una caché de 5 minutos y 2 veces con una de una hora, y la lectura, 0,1 veces (0,05 en Claude Opus 5.5 y Sonnet 5.5). El prefijo mínimo de los modelos 5.5 es de 512 tokens, y tú marcas con `cache_control` dónde acaba lo que se guarda.
+</Aside>
+
+## Memoria a largo plazo: recuperar lo que no cabe
+
+Cuando el historial y las acciones no caben, o el agente necesita conocimiento que no está en la conversación, lo guardas fuera y recuperas en cada llamada lo que haga falta. La forma básica es RAG, *retrieval-augmented generation* (Lewis y otros, 2020):
+
+1. **Ingesta.** Trocea los documentos en fragmentos de un solo tema, calcula su *embedding* (un vector que coloca cerca los textos de significado parecido) y guárdalos en una base vectorial.
+2. **Recuperación.** Calcula el embedding de la pregunta con *el mismo* modelo y busca los fragmentos más parecidos, normalmente por similitud coseno.
+3. **Aumento.** Pon los fragmentos en el prompt, junto a la pregunta.
+4. **Generación.** El modelo responde apoyándose en ellos.
+
+RAG reduce las alucinaciones solo si lo que recupera es relevante y correcto: da por hecho que tu corpus dice la verdad.
+
+<Aside kind="propia">
+  Con una decena de políticas cortas, lo sensato es meterlas todas en el prompt de sistema, como hace el laboratorio de la caché: son unos 440 tokens estáticos que salen de la caché en cada llamada. Recuperar compensa cuando el corpus no cabe o cuesta demasiado enviarlo entero: miles de fichas de producto, el histórico de pedidos, la documentación de los proveedores. El laboratorio de abajo usa las políticas como maqueta de ese caso.
+</Aside>
+
+<Predict
+  id="memoria-top-k-fijo"
+  question="La base tiene doce documentos y solo uno trata de tarjetas regalo. Con top-k = 3, ¿qué recibe el modelo para «¿Cómo canjeo una tarjeta regalo?»?"
+  options={[
+    'Solo la política de tarjetas regalo, porque las demás no se parecen.',
+    'La de tarjetas regalo y dos más, aunque no tengan nada que ver.',
+    'Nada: si no hay tres documentos relevantes, la búsqueda no devuelve ninguno.',
+  ]}
+  answer={1}
+>
+  Top-k siempre devuelve k documentos: los más parecidos, aunque se parezcan poco o nada. En el laboratorio, el tercero tiene similitud cero y entra igual. Le das al modelo texto que pagar, que leer y que, a veces, se cree.
+</Predict>
+
+<Figure caption="Con top-k fijo, recorre las tres preguntas y mira qué entra. Después cambia a «Umbral» y a «Umbral y MMR», y mueve λ. D2 y D6 son versiones casi iguales de D1 y D5. La similitud se calcula en tu navegador con TF-IDF en vez de con un modelo de embeddings, y las palabras se cortan a cinco letras para que «devolver» y «devolución» cuenten como una sola.">
+  <RetrievalLab />
+</Figure>
+
+Lo que acabas de ver, de más simple a más fino:
+
+- **Umbral.** Una similitud mínima quita lo que no se parece lo bastante, en lugar de un k fijo o además de él. El valor depende del modelo de embeddings y del corpus: elígelo mirando lo que se recupera con preguntas reales.
+- **Reranker.** Un segundo modelo, a menudo de lenguaje, lee la pregunta y los candidatos y los reordena por relevancia; después te quedas con los primeros. Es barato porque solo trabaja sobre los candidatos, no sobre toda la base.
+- **MMR.** Aun así, los mejores pueden ser casi iguales, y dos versiones de la misma política valen menos que dos documentos distintos. MMR (*Maximal Marginal Relevance*, Carbonell y Goldstein, 1998) elige primero el más relevante y después, en cada paso, el candidato con la mejor puntuación `λ · relevancia − (1 − λ) · parecido máximo con lo ya elegido`.
+- **Deduplicar.** Lo más simple: si dos fragmentos se parecen entre sí más de un umbral, te quedas con uno. Y mejor aún, no indexes versiones antiguas: D2 no debería estar en la base.
+
+<Aside kind="propia">
+  El libro dice que λ controla la diversidad. Con la fórmula tal como se escribe, λ pesa la relevancia: λ = 1 ordena solo por relevancia y, cuanto más bajo, más diversidad. Algunas bibliotecas lo usan al revés, así que comprueba la convención de la tuya. Y observa en el laboratorio que MMR solo puede descartar un duplicado si tiene que elegir: con tantos candidatos como k, entran todos.
+</Aside>
+
+Decide también dónde va lo recuperado. El ejemplo del libro mete los documentos en el mensaje del usuario que se guarda, así que se acumulan en el historial turno a turno.
+
+<Aside kind="propia">
+  Si no quieres que se acumulen, recupera en cada llamada y guarda en el historial solo la pregunta. De paso, lo recuperado queda al final, en la parte dinámica, y no rompe la caché del resto.
+</Aside>
+
+### RAG agéntico
+
+En el RAG básico, la recuperación es un paso fijo antes de generar y el modelo no decide nada. En el RAG agéntico, cada fuente es una herramienta (módulo 3) y el agente decide qué fuente consultar, si vuelve a buscar o ya puede responder, y cómo encadenar búsquedas: usa un resultado para formular la siguiente consulta, quizá en otra base.
+
+Úsalo cuando hay varias fuentes o la pregunta tiene varios saltos. «¿Puedo devolver lo que compré el martes?» necesita primero el pedido, con `buscar_ultimo_pedido`, y después la política que corresponde a lo que contiene. Una sola búsqueda por parecido con la pregunta no llega al segundo paso.
+
+<Aside kind="libro">
+  El libro recomienda empezar con un solo agente que recupera: es más barato y más fácil de depurar. Varios agentes especializados, uno por fuente, suben el techo de precisión, pero cuestan más y hacen más difícil encontrar dónde nace un error (módulo 8).
+</Aside>
+
+## Ejercicio: recortar sin romper el historial
+
+<Predict
+  id="memoria-tool-huerfano"
+  question="Recortas el historial a los mensajes más recientes que caben, y el corte cae justo entre un assistant con tool_calls y su mensaje tool. ¿Qué pasa en la siguiente llamada a Chat Completions de OpenAI?"
+  options={[
+    'Nada: el modelo ignora el resultado suelto.',
+    'La API rechaza la petición con un error 400.',
+    'El modelo vuelve a llamar a la herramienta para recuperar el contexto.',
+    'El modelo se inventa la llamada que falta.',
+  ]}
+  answer={1}
+>
+  Cada mensaje `tool` tiene que contestar a un `assistant` anterior que lleve ese `tool_call_id` en sus `tool_calls`. Si no, la API devuelve un 400 con el mensaje `messages with role 'tool' must be a response to a preceeding message with 'tool_calls'` (la errata de *preceeding* es suya). Es un fallo frecuente en recortes y resúmenes que tratan los mensajes de uno en uno, y si el harness guarda ese historial recortado, todos los turnos siguientes fallan igual. Anthropic aplica la misma regla a sus bloques `tool_result`.
+</Predict>
+
+<Exercise id="recortar-historial" title="Ejercicio: recorta el historial sin romperlo">
+  El código inicial se queda con los últimos mensajes que caben. Parece bastar, pero pierde el prompt de sistema y deja resultados de herramientas sueltos. Corrígelo hasta que pasen los tests.
+
+  `trimHistory(messages, maxTokens, countTokens)` recibe una conversación en formato Chat Completions, el máximo de tokens de entrada y una función que cuenta los tokens de un mensaje (en los tests es determinista y depende de la longitud del texto). Devuelve un array nuevo, sin modificar el que recibe, con estas reglas:
+
+  1. Si `messages[0]` tiene `role: "system"`, va siempre el primero, y sus tokens cuentan dentro de `maxTokens`.
+  2. Del resto se conserva el tramo final más largo que cabe (la suma es menor o igual que `maxTokens`), en el mismo orden. En cuanto algo no cabe, se descarta con todo lo anterior: no te lo saltes para meter un mensaje más antiguo.
+  3. Un `assistant` con `tool_calls` y los mensajes `tool` que lo contestan son un bloque: entra entero o no entra.
+  4. Si el tramo que cabe no llega al último mensaje con `role: "user"`, o si ni siquiera cabe el system, lanza un `Error`. Sin la pregunta, el modelo respondería a otra cosa; quien llama decide si resume, avisa al usuario o usa una ventana mayor.
+</Exercise>
+
+<Quiz
+  id="memoria-y-contexto"
+  questions={[
+    {
+      question: 'Un asistente de reservas mantiene sesiones de 40 turnos. En el turno 3, el cliente dice que viaja con un perro; en el 38, pide un hotel. El harness conserva el prompt de sistema y los 12 últimos mensajes, y el asistente propone hoteles que no admiten animales. ¿Qué cambias?',
+      options: [
+        { text: 'Usar un modelo con una ventana mayor.', why: 'El modelo no ve el turno 3 porque el harness no lo envía. Una ventana mayor no sirve si el recorte sigue siendo el mismo.' },
+        { text: 'Un resumen acumulado de los turnos antiguos, más los recientes en crudo.', correct: true, why: 'Es la estrategia para sesiones largas en las que importan datos del principio. Comprueba además que el resumen conserva las restricciones: es lo que evita que pierda justo la restricción del perro.' },
+        { text: 'Volver a resumir el resumen cada pocos turnos a un tamaño fijo, para que no crezca.', why: 'Eso es resumen de resúmenes: cada pasada vuelve a comprimir y una restricción antigua puede caerse en cualquiera de ellas.' },
+        { text: 'Recortar más, a 6 mensajes, para dejar sitio a la respuesta.', why: 'Deja todavía más lejos el turno 3. El problema no es la salida, sino lo que se queda fuera.' },
+      ],
+    },
+    {
+      question: 'Con GPT-6.2 Sol (por millón de tokens: 2 $ de entrada, 0,10 $ leídos de la caché, 2,50 $ escritos en ella), cada llamada de tu agente envía 30.000 tokens y lee 29.500 de la caché. Alguien añade la hora con segundos al principio del prompt de sistema, que va lo primero. ¿Qué pasa con el coste de entrada de cada llamada?',
+      options: [
+        { text: 'Pasa de unos 0,004 $ a 0,06 $: lo mismo que si no hubiera caché.', why: 'Sin caché serían 30.000 × 2 / 1.000.000 = 0,06 $. Pero con GPT-6.2 Sol lo que no se lee de la caché se escribe en ella, a 2,50 $ por millón, y nunca se llega a leer.' },
+        { text: 'Pasa de unos 0,004 $ a 0,075 $: más que si no hubiera caché.', correct: true, why: 'Antes: (29.500 × 0,10 + 500 × 2,50) / 1.000.000, unos 0,004 $. Ahora no se lee nada y los 30.000 tokens se escriben: 30.000 × 2,50 / 1.000.000, 0,075 $. Es más que sin caché (0,06 $), porque se paga la escritura y nunca se lee.' },
+        { text: 'Sube un poco: se pierde la caché del prompt de sistema, pero el historial sigue en ella.', why: 'Lo que va detrás de un cambio no se reutiliza aunque sea idéntico. El historial se recalcula entero.' },
+        { text: 'Baja: lo que se escribe ahora hará más barata la llamada siguiente.', why: 'La llamada siguiente tendrá otra hora en el primer token, así que tampoco leerá nada.' },
+      ],
+    },
+    {
+      question: 'Sirves Qwen3.8-27B con su ventana nativa de 262.144 tokens. Tu agente envía 250.000 tokens de entrada con el razonamiento activado, y sus respuestas suelen gastar 15.000 tokens pensando y 2000 contestando. ¿Qué pasa?',
+      options: [
+        { text: 'Cabe: 250.000 es menos que 262.144.', why: 'La ventana cuenta la entrada y la salida juntas. Solo quedan 12.144 tokens para generar.' },
+        { text: 'Cabe: los tokens de razonamiento no ocupan ventana porque no se devuelven al usuario.', why: 'El razonamiento es salida generada token a token y ocupa ventana igual que la respuesta.' },
+        { text: 'No cabe: la salida necesita unos 17.000 tokens y quedan 12.144.', correct: true, why: 'Según cómo lo pidas, la petición se rechaza o la salida sale cortada. Presupuesta la entrada como ventana menos respuesta y razonamiento: aquí no debería pasar de unos 245.000 tokens.' },
+        { text: 'Cabe si la caché de prefijo está activa, porque libera la parte repetida.', why: 'La caché ahorra cálculo y dinero, no posiciones de la ventana: los tokens reutilizados siguen ocupando su sitio.' },
+      ],
+    },
+    {
+      question: 'Para «¿Puedo devolver un turrón abierto?», top-k = 4 devuelve, por este orden, la política de devoluciones, una versión antigua casi idéntica de esa misma política, la de alimentos abiertos y la del horario de atención, con similitud 0,04. ¿Qué ajuste lo arregla?',
+      options: [
+        { text: 'Subir k a 8 para que el modelo tenga más donde elegir.', why: 'Mete más documentos irrelevantes: más coste, más ruido y más contexto que filtrar.' },
+        { text: 'Poner un umbral y retirar de la base la versión antigua.', correct: true, why: 'El umbral quita lo irrelevante (el horario, con 0,04). Retirar la versión antigua, o deduplicar los resultados, quita lo redundante. Son dos problemas distintos con dos arreglos distintos.' },
+        { text: 'Poner un umbral y usar MMR, sin cambiar k.', why: 'El umbral quita el horario, pero deja tres candidatos para k = 4. Con tantos candidatos como k, o menos, MMR no tiene que elegir y el duplicado entra.' },
+        { text: 'Bajar k a 2 para quedarse con las dos más parecidas.', why: 'Las dos más parecidas son la política de devoluciones y su versión antigua: se queda fuera la de alimentos abiertos, que es la que responde a la pregunta.' },
+      ],
+    },
+    {
+      question: 'Tu agente tiene una instrucción crítica: «No prometas un reembolso sin consultar la política». Hoy va en medio de 40.000 tokens de documentos recuperados. ¿Dónde la pones?',
+      options: [
+        { text: 'Donde está, junto a los documentos de los que habla.', why: 'En medio de un contexto largo es donde más se pierde la información (lost in the middle).' },
+        { text: 'Al principio, en el prompt de sistema, que no cambia entre llamadas.', correct: true, why: 'El principio es una de las posiciones que el modelo atiende mejor, y en la parte estática sale de la caché en cada llamada.' },
+        { text: 'En un documento más de la base, para que el recuperador la traiga cuando haga falta.', why: 'Solo llegaría cuando la búsqueda la encontrase parecida a la pregunta, y llegaría en medio de los documentos recuperados, donde más se pierde. Una instrucción que vale siempre va en el prompt de sistema.' },
+        { text: 'Da igual: con una ventana de un millón de tokens, el modelo lo lee todo.', why: 'Caber no es leer bien. La calidad baja al crecer el contexto (context rot), aunque todo quepa.' },
+      ],
+    },
+    {
+      question: 'Tras 30 turnos, el harness actualiza la memoria y el asistente empieza a dar precios de envío sin llamar a cotizar_envio. En la traza ves que el primer mensaje es ahora «Resumen: el cliente C-1042 quiere enviar…». ¿Qué ha pasado?',
+      options: [
+        { text: 'El modelo se ha olvidado de usar herramientas por culpa de un contexto largo.', why: 'El contexto acaba de encogerse con el resumen. Lo que cambió es el primer mensaje.' },
+        { text: 'La actualización de memoria sustituyó el prompt de sistema por el resumen.', correct: true, why: 'Es el fallo del que avisa el libro: con el prompt de sistema se van sus instrucciones, y las herramientas si iban descritas en él. El resumen va en su propia sección o en un mensaje aparte, y el prompt de sistema no se toca.' },
+        { text: 'El resumen es demasiado corto y ha perdido datos de la conversación.', why: 'Un resumen más largo seguiría sin decir «usa las herramientas y no inventes precios»: eso estaba en el prompt que se borró.' },
+        { text: 'La caché de prefijo ha servido una versión antigua del prompt.', why: 'La caché nunca cambia el contenido: solo reutiliza el cálculo de un prefijo idéntico al que envías.' },
+      ],
+    },
+  ]}
+/>
+
+<Sources
+  items={[
+    { title: 'Cognitive Architectures for Language Agents', by: 'Sumers y otros, 2023', url: 'https://arxiv.org/abs/2309.02427', note: 'CoALA: memoria de trabajo, episódica, semántica y procedimental.' },
+    { title: 'Lost in the Middle: How Language Models Use Long Contexts', by: 'Liu y otros, 2023', url: 'https://arxiv.org/abs/2307.03172', note: 'Los modelos atienden peor a lo que está en medio del contexto.' },
+    { title: 'RULER: What’s the Real Context Size of Your Long-Context Language Models?', by: 'Hsieh y otros, 2024', url: 'https://arxiv.org/abs/2404.06654', note: 'Tareas de varios saltos y de agregación en contextos largos.' },
+    { title: 'Context Rot: How Increasing Input Tokens Impacts LLM Performance', by: 'Hong, Troynikov y Huber, Chroma, 2025', url: 'https://www.trychroma.com/research/context-rot', note: 'El rendimiento empeora al crecer la entrada, incluso en tareas simples.' },
+    { title: 'Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks', by: 'Lewis y otros, 2020', url: 'https://arxiv.org/abs/2005.11401', note: 'El artículo que dio nombre a RAG.' },
+    { title: 'The use of MMR, diversity-based reranking for reordering documents and producing summaries', by: 'Carbonell y Goldstein, SIGIR 1998', url: 'https://doi.org/10.1145/290941.291025', note: 'Maximal Marginal Relevance.' },
+    { title: 'Prompt caching', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/prompt-caching', note: 'Prefijo mínimo, escritura y lectura, modo implícito y explícito.' },
+    { title: 'Conversation state', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/conversation-state', note: 'La ventana incluye entrada, salida y razonamiento; previous_response_id.' },
+    { title: 'GPT-6.2 Sol', by: 'OpenAI, documentación de modelos', url: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', note: 'Ventana, límites y precios.' },
+    { title: 'Prompt caching', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/build-with-claude/prompt-caching', note: 'cache_control, vida de la caché, precios y prefijo mínimo por modelo.' },
+    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Capítulo 4 (memoria) y capítulo 10 (contexto para agentes de código).' },
+  ]}
+/>

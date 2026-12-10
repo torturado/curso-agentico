@@ -33,13 +33,14 @@ function QuizItem({ quizId, index, item }: { quizId: string; index: number; item
   const feedback = chosen === undefined ? undefined : item.options[chosen]
 
   return (
-    <li className="grid grid-cols-[1.75rem_1fr] gap-x-2">
+    <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
       <span className="type-label pt-0.5 text-ink-muted tabular-nums">{index + 1}.</span>
       <div className="min-w-0">
         <div className="text-body leading-snug font-medium">{item.question}</div>
         <div className="mt-3">
           <ChoiceList
             name={`${quizId}-${index}`}
+            shuffleKey={`${quizId}-${index}`}
             options={item.options.map((option) => option.text)}
             chosen={chosen}
             correct={correctIndex}

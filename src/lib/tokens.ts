@@ -11,7 +11,13 @@ let loading: Promise<TokenCounter> | null = null
  * for them.
  */
 export function loadTokenCounter(): Promise<TokenCounter> {
-  loading ??= import('gpt-tokenizer/encoding/o200k_base').then((module) => module.countTokens)
+  // Text that merely contains a special-token string such as "<|endoftext|>" is
+  // counted as ordinary text, as an API does with user content, instead of throwing.
+  loading ??= import('gpt-tokenizer/encoding/o200k_base').then(
+    ({ countTokens }) =>
+      (text: string) =>
+        countTokens(text, { disallowedSpecial: new Set() }),
+  )
   return loading
 }
 

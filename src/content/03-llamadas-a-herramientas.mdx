@@ -1,1 +1,364 @@
-Este módulo está en preparación.
+import { Aside } from '@/components/lesson/Aside'
+import { Figure, Objectives, Sources } from '@/components/lesson/Lesson'
+import { Predict } from '@/components/lesson/Predict'
+import { Quiz } from '@/components/lesson/Quiz'
+import { Exercise } from '@/components/exercise/Exercise'
+import { ProviderPayloads } from '@/widgets/llamadas-a-herramientas/ProviderPayloads'
+import { ToolCallInspector } from '@/widgets/llamadas-a-herramientas/ToolCallInspector'
+
+<Objectives
+  items={[
+    'Escribir la definición de una herramienta con la que el modelo pueda elegirla y llamarla bien: qué hace, cuándo usarla, el formato y las unidades de cada argumento y qué devuelve.',
+    'Traducir una misma llamada y su resultado entre Chat Completions, la Responses API de OpenAI y la Messages API de Anthropic, y reconocer el formato nativo de un modelo abierto.',
+    'Validar una llamada contra su esquema y devolver un error con el que el modelo pueda corregirse.',
+    'Elegir cómo devolver el resultado según el modelo tenga tool calling nativo o no.',
+  ]}
+/>
+
+Un modelo de lenguaje recibe texto y produce texto. No puede consultar una tarifa, leer una base de datos ni enviar un correo. Las herramientas son funciones de tu código que le dan esa capacidad, con una condición que conviene tener clara desde el principio.
+
+En el módulo 2 viste el texto exacto que recibe el modelo, con las herramientas dentro. Aquí sigues una sola llamada de principio a fin: cómo se define, cómo la escribe el modelo, cómo la lee tu código y cómo vuelve el resultado. El módulo 4 mete esa llamada en un bucle.
+
+<Predict
+  id="herramientas-quien-calcula"
+  question="El asistente de envíos tiene la herramienta cotizar_envio. Un cliente pregunta cuánto cuesta enviar 2,4 kg de Zaragoza a Valencia y recibe «6,90 €». ¿Quién ha calculado ese precio?"
+  options={[
+    'El modelo, con la fórmula que ha leído en la descripción de la herramienta.',
+    'El proveedor de la API, que ejecuta las herramientas que le declaras.',
+    'Tu código: el modelo solo ha escrito qué herramienta quiere usar y con qué argumentos.',
+    'El motor de inferencia, al leer la respuesta del modelo.',
+  ]}
+  answer={2}
+>
+  El modelo genera texto, y una parte de ese texto dice «llama a `cotizar_envio` con `origen`, `destino` y `peso_kg`». Es una intención, no una ejecución. Tu código la lee, ejecuta la función y le devuelve el resultado en el mensaje siguiente; solo entonces el modelo escribe «6,90 €». Los proveedores te devuelven la llamada y esperan el resultado: las herramientas que defines tú las ejecutas tú. El motor de inferencia solo convierte el texto del modelo en un objeto estructurado.
+</Predict>
+
+## Cinco pasos de una llamada
+
+El libro divide el uso de una herramienta en cinco pasos. Solo uno lo hace el modelo por sí solo.
+
+| Paso | Quién lo hace | Qué sale de él |
+| --- | --- | --- |
+| 1. Creación | Tú | Una función y su entrada en el registro de herramientas |
+| 2. Definición | Tú, con un esquema o con texto en el prompt | El modelo sabe qué existe, qué hace y cuándo usarlo |
+| 3. Selección | El modelo | Una herramienta, o ninguna |
+| 4. Llamada | El modelo escribe la intención; tu código la parsea, la valida y la ejecuta | Una llamada estructurada y su resultado |
+| 5. Procesar la salida | Tu código devuelve el resultado; el modelo lo integra | La respuesta, o la siguiente llamada |
+
+<Aside kind="libro">
+  El libro adapta el flujo de tool calling de OpenAI y le añade el paso de creación. Su idea central es la de la pregunta anterior: el modelo nunca ejecuta una herramienta, solo expresa la intención de llamarla, y todo lo demás (parsear, ejecutar, devolver) lo hace código externo.
+</Aside>
+
+### Crear: el modelo es quien usa tu API
+
+Una herramienta es una función normal: una consulta a una base de datos, una llamada a un servicio, un cálculo. Lo distinto es quién la usa. Hazte las preguntas que te harías con cualquier persona que consume tu API: ¿está claro qué hace?, ¿está claro qué devuelve?, ¿los nombres de los parámetros dicen lo que son? El docstring o la descripción no son un adorno: son lo único que el modelo sabe de la función.
+
+El harness guarda las herramientas en un **registro**: una tabla de nombre a función y esquema, para poder resolver el nombre que escribe el modelo. Marca las herramientas peligrosas (pagar, borrar, enviar) para que el harness pida aprobación antes de ejecutarlas, y si la persona la deniega, devuelve también esa negativa al modelo.
+
+## Definir: lo único que el modelo sabe de tu herramienta
+
+El modelo no ve tu código. Ve un nombre, una descripción y un JSON Schema con los parámetros. Compara dos definiciones de la misma función:
+
+```js
+const vaga = {
+  name: 'envio',
+  description: 'Calcula envíos.',
+  parameters: {
+    type: 'object',
+    properties: {
+      o: { type: 'string' },
+      d: { type: 'string' },
+      peso: { type: 'string' },
+    },
+  },
+}
+```
+
+```js
+const precisa = {
+  name: 'cotizar_envio',
+  description:
+    'Calcula el precio en euros y el plazo en días laborables de un envío ' +
+    'entre dos ciudades españolas. Úsala cuando el cliente pregunte cuánto ' +
+    'cuesta o cuánto tarda un envío; si no sabes el peso del paquete, ' +
+    'búscalo antes con buscar_ultimo_pedido. Devuelve precio_eur, ' +
+    'plazo_dias y peso_facturado_kg.',
+  parameters: {
+    type: 'object',
+    properties: {
+      origen: {
+        type: 'string',
+        description: 'Ciudad del almacén, sin provincia. Ejemplo: "Zaragoza".',
+      },
+      destino: {
+        type: 'string',
+        description: 'Ciudad de destino, sin provincia. Ejemplo: "Valencia".',
+      },
+      peso_kg: {
+        type: 'number',
+        description: 'Peso en kilogramos, con punto decimal. Ejemplo: 2.4.',
+      },
+    },
+    required: ['origen', 'destino', 'peso_kg'],
+    additionalProperties: false,
+  },
+}
+```
+
+Con la primera, el modelo tiene que adivinar qué son `o` y `d`, si el peso va en kilos o en gramos, y si `"2,4 kg"` es un valor aceptable (el esquema dice `string`, así que lo es). La segunda contesta las cuatro preguntas que el libro pide que conteste toda definición:
+
+- **Qué hace**, con sus límites: entre ciudades españolas, en euros, en días laborables.
+- **Cuándo usarla**, y qué hacer antes si falta un dato.
+- **El formato y las unidades** de cada argumento, con un ejemplo.
+- **Qué devuelve**, para que el modelo sepa qué esperar y cómo usarlo.
+
+`required` y `additionalProperties: false` también trabajan para tu validador: le dicen qué rechazar.
+
+<Aside kind="libro">
+  El libro da tres reglas para las definiciones: documenta cada herramienta a fondo (qué hace, cuándo usarla, argumentos, unidades y qué devuelve), ten pocas herramientas y haz cada una estrecha, con pocos parámetros. No hay una cifra de oro, pero menos de 10 herramientas es un buen punto de partida. Una función con docenas de parámetros es difícil hasta para una persona, y mucho más para un modelo pequeño.
+</Aside>
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  La guía de function calling de OpenAI apunta en la misma dirección con otra cifra: menos de 20 funciones disponibles al empezar cada turno, como sugerencia y no como límite, y búsqueda de herramientas para cargar el resto solo cuando hace falta.
+</Aside>
+
+## Seleccionar: una herramienta, o ninguna
+
+Con las definiciones en el contexto, el modelo decide si necesita una herramienta, cuál y con qué argumentos. «¿Qué hora es en Tokio?» no necesita tu `cotizar_envio`, y el modelo tiene que poder no usar ninguna. Cuantas más herramientas y más parecidas entre sí, más difícil es elegir bien.
+
+Tres ideas del libro para esta decisión:
+
+- **Los modelos de razonamiento eligen mejor**, porque pueden dedicar tokens de pensamiento a decidir qué herramienta usar y cómo.
+- **No llenes el contexto de esquemas.** Aunque quepan en la ventana, muchas definiciones empeoran el resultado.
+- **Con muchas herramientas, recupera las definiciones.** Guarda todos los esquemas en una base de datos aparte, busca los más parecidos a la petición (por ejemplo, por similitud de embeddings) e inyecta solo esos. El libro lo llama tool RAG: el modelo descubre qué herramientas tiene en cada paso, en vez de verlas todas siempre.
+
+Cuando la tarea necesita varios pasos («planifícame unas vacaciones con este presupuesto»), elegir bien depende de planificar antes. Lo verás en el módulo 6.
+
+## Llamar: nativo o por prompt
+
+Hay dos maneras de conseguir que un modelo escriba llamadas.
+
+**Tool calling nativo.** El modelo se ha entrenado con un formato propio para declarar herramientas y llamarlas, con tokens especiales en su plantilla de chat. Tú mandas los esquemas en el parámetro `tools` de la API y recibes las llamadas en un campo estructurado. Entre medias, el motor de inferencia (vLLM, llama.cpp, Ollama) hace dos traducciones: convierte tus esquemas JSON al formato del modelo y convierte el texto que genera el modelo en objetos `tool_calls`.
+
+**Por prompt.** Con un modelo que no tiene ese entrenamiento, describes las herramientas y un formato de salida en el prompt de sistema, y el parseo lo haces tú. El patrón del libro:
+
+```text
+# Herramientas
+Si lo necesitas, solo puedes usar estas herramientas:
+`cotizar_envio`: Calcula el precio y el plazo de un envío:
+cotizar_envio(origen: str, destino: str, peso_kg: float)
+Para usar una, responde con JSON:
+{"tool": "nombre", "kwargs": {"parametro": "valor"}}
+```
+
+Ese prompt hace tres cosas: limita el modelo a las herramientas de la lista («solo puedes»), deja claro que usarlas es opcional («si lo necesitas») y fija un único formato que tu código puede parsear.
+
+| | Nativo | Por prompt |
+| --- | --- | --- |
+| Definición | En el parámetro `tools` | En el texto del prompt de sistema |
+| Quién parsea | El motor de inferencia; tú lees `tool_calls` | Tú buscas el JSON dentro del texto |
+| Rol del resultado | `tool` | `user`, con el prefijo `OBSERVATION:` |
+| Cuándo termina | Cuando la respuesta no trae llamadas | Cuando no hay llamada, o con una herramienta `final_answer` |
+
+El resultado vuelve como `user` en el modo por prompt porque un modelo sin entrenamiento de herramientas no sabe qué es el rol `tool`: le llega como si la persona le contara lo que ha observado.
+
+<Aside kind="libro">
+  El libro recomienda tool calling nativo siempre que el modelo lo tenga: los modelos entrenados para llamar a herramientas son más estables y generalizan mejor que los que siguen un formato pedido por prompt, donde una pequeña desviación del formato deja una llamada incompleta o imposible de parsear.
+</Aside>
+
+<Predict
+  id="herramientas-resultado-anthropic"
+  question="Con la Messages API de Anthropic, ¿en qué mensaje devuelves el resultado de una herramienta?"
+  options={[
+    'En un mensaje con role "tool" y el tool_call_id de la llamada.',
+    'En un mensaje user, con un bloque tool_result que lleva el id de la llamada.',
+    'En un mensaje assistant, a continuación del bloque tool_use.',
+    'En el parámetro system de la siguiente petición.',
+  ]}
+  answer={1}
+>
+  Anthropic no tiene rol `tool`. El resultado va en el mensaje `user` que sigue al del asistente, como un bloque `tool_result` con `tool_use_id`, y ese bloque va el primero del `content`. La Responses API de OpenAI tampoco usa un rol: añade un elemento `function_call_output` con el mismo `call_id`. El rol `tool` con `tool_call_id` es cosa de Chat Completions. Cambian los nombres, pero el contrato es el mismo: cada llamada recibe exactamente un resultado, enlazado por su id.
+</Predict>
+
+## Una llamada, cuatro formatos
+
+El simulador muestra la misma herramienta, la misma llamada y el mismo resultado en cuatro formatos reales. Las tres primeras pestañas son APIs; la cuarta es el texto que procesa por dentro el modelo de la primera, Qwen3.8-27B servido con vLLM, antes de que el motor lo convierta en JSON.
+
+<Figure caption="Recorre las cuatro pestañas y busca en cada una las líneas resaltadas: son las que enlazan la llamada con su resultado. Después elige «Con error» y compara qué cambia en Anthropic y qué en las demás.">
+  <ProviderPayloads />
+</Figure>
+
+Lo que cambia de un formato a otro es el envoltorio, no el contenido:
+
+- **La definición** es el mismo JSON Schema en los cuatro. Va en `function.parameters` en Chat Completions, en `parameters` junto a `strict` en la Responses API, en `input_schema` en Anthropic y como una línea JSON dentro de `<tools>` en el texto de Qwen.
+- **Los argumentos** llegan como texto JSON en Chat Completions y en la Responses API, y como objeto en el `input` de Anthropic y en la API nativa de Ollama. Tu código tiene que aceptar las dos formas.
+- **El enlace** entre llamada y resultado es `tool_call_id`, `call_id` o `tool_use_id`. En el texto crudo del modelo no hay ids: el motor los inventa al parsear y la plantilla los quita al volver a escribir el historial, así que el emparejamiento es por posición.
+- **Los errores** solo tienen un campo propio en Anthropic (`is_error: true`). En los demás formatos, el texto del resultado es lo que le dice al modelo que algo ha fallado.
+
+Para no escribir cuatro harnesses, el libro recomienda normalizar las respuestas de todos los proveedores en un único tipo. Este curso usa como formato canónico el de Chat Completions, que es el que sirven casi todos los motores de modelos abiertos.
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  Con GPT-6.2 Astra y GPT-6.2 Sol, OpenAI exige la Responses API para llamar a herramientas; Chat Completions solo sirve con ellos para texto. Con modelos de razonamiento, su guía pide devolver los elementos de razonamiento de `output` junto al resultado. En Anthropic, los bloques `tool_result` deben ir justo después del mensaje con `tool_use` y antes de cualquier texto en el `content`. La receta de vLLM para Qwen3.8-27B usa `--tool-call-parser qwen3_coder`, el parser que convierte el formato parecido a XML de la cuarta pestaña en `tool_calls`. Usa el esquema para dar tipo a cada valor, pero no valida: si un número no se puede convertir al tipo del esquema, lo deja como texto y sigue.
+</Aside>
+
+## Parsear y validar
+
+Llegue como llegue, lo que escribe el modelo es texto generado, y puede venir mal de muchas formas.
+
+<Predict
+  id="herramientas-constructor"
+  question="Tu registro es un objeto: const tools = { cotizar_envio, buscar_ultimo_pedido }. Buscas con tools[call.function.name] y, si encuentras algo, lo ejecutas. El modelo llama a una herramienta llamada constructor con arguments {}. ¿Qué pasa?"
+  options={[
+    'La búsqueda devuelve undefined y contestas que la herramienta no existe.',
+    'La búsqueda encuentra la función Object, heredada de Object.prototype, y tu harness la ejecuta como si fuera una herramienta.',
+    'JavaScript lanza un TypeError porque constructor no es una función.',
+    'La API rechaza la llamada antes de que llegue a tu código.',
+  ]}
+  answer={1}
+>
+  Todo objeto de JavaScript hereda `constructor`, `toString`, `hasOwnProperty` y otros nombres de `Object.prototype`. `tools['constructor']` es la función `Object`, y `Object({})` devuelve el mismo objeto, así que la «herramienta» parece funcionar y devuelve sus propios argumentos. Comprueba con `Object.hasOwn(tools, name)` o guarda el registro en un `Map`. Y no cuentes con la API: con un modelo abierto o con un formato por prompt, el nombre es solo texto que ha escrito el modelo, y nadie lo compara con tu lista antes que tú.
+</Predict>
+
+Antes de ejecutar nada, cada llamada pasa por cuatro comprobaciones, en este orden:
+
+1. **Buscar la herramienta** con `Object.hasOwn` o en un `Map`. Si no existe, el error dice qué herramientas hay.
+2. **Leer `arguments`.** Si es texto, `JSON.parse` dentro de un `try`; si ya es un objeto, úsalo tal cual. En los dos casos, el resultado tiene que ser un objeto, no `null`, un array ni un número.
+3. **Validar contra el esquema** con un validador de JSON Schema: Ajv en JavaScript, jsonschema o Pydantic en Python. Nunca con expresiones regulares: el libro avisa de que se rompen en cuanto la llamada cambia un poco de forma o el JSON se complica.
+4. **Ejecutar** dentro de un `try`, con `await` si la herramienta es asíncrona.
+
+Cada fallo se convierte en un resultado más: un texto que dice qué ha ido mal y cómo arreglarlo, para que el modelo corrija la llamada en el paso siguiente. Nada de eso debe lanzar una excepción hacia el bucle.
+
+<Figure caption="Prueba cada salida y lee el mensaje que vuelve al modelo: ¿le basta para corregir la llamada? Después edita arguments a mano y cambia 2.4 por 2400: el esquema lo da por bueno. Valida la forma, no el sentido. La validación usa Ajv, como el harness del módulo 4.">
+  <ToolCallInspector />
+</Figure>
+
+<Aside kind="propia">
+  El modo `strict: true` de OpenAI hace que el modelo se ciña al esquema de forma fiable, en vez de intentarlo sin garantía. Valida igualmente: tu harness no debería depender de qué proveedor tiene detrás, y ningún esquema detecta que 2400 son gramos.
+</Aside>
+
+## Devolver el resultado
+
+La herramienta se ejecutó fuera de la vista del modelo. No sabe nada del resultado hasta que lo añades al historial, y a partir de ahí es como si la hubiera ejecutado él. Tres reglas:
+
+- **El rol correcto.** `tool` con su id en un modelo con tool calling nativo; `user` con `OBSERVATION:` en uno sin él.
+- **Texto, y estable.** El contenido es texto: un resultado que no lo es se serializa con `JSON.stringify`, y un texto se envía tal cual, sin comillas de más.
+- **Errores que se puedan corregir.** `Error: invalid input` no le sirve de nada al modelo. El mensaje que viste en el inspector para `"2,4 kg"` nombra el campo, el tipo que esperabas y lo que tiene que hacer a continuación.
+
+Después, el modelo vuelve a recibir todo el historial y decide: otra llamada, o la respuesta. El libro insiste en esa última pasada: es la que convierte `{"precio_eur":6.9,"plazo_dias":2}` en una frase para el cliente, con el formato y las reglas de presentación que le hayas dado.
+
+## Cómo aprende un modelo a usar herramientas
+
+Un modelo con tool calling nativo no nace sabiendo. El libro describe tres maneras de enseñarle.
+
+**Aprendizaje en contexto.** Le muestras ejemplos sin tocar sus pesos. La variante más eficaz son turnos anteriores inventados: llamadas del asistente que nunca ocurrieron, seguidas de sus observaciones, para que el modelo «recuerde» haber usado la herramienta y vea qué forma tiene el resultado.
+
+```js
+const messages = [
+  { role: 'system', content: promptConHerramientas },
+  // Turnos inventados: muestran cómo es una llamada y su resultado.
+  { role: 'user', content: '¿Cuánto cuesta enviar 1 kg a Bilbao?' },
+  {
+    role: 'assistant',
+    content: JSON.stringify({
+      tool: 'cotizar_envio',
+      kwargs: { origen: 'Zaragoza', destino: 'Bilbao', peso_kg: 1 },
+    }),
+  },
+  { role: 'user', content: 'OBSERVATION: {"precio_eur":6,"plazo_dias":3}' },
+  { role: 'assistant', content: 'Cuesta 6,00 € y tarda 3 días laborables.' },
+  // La pregunta real.
+  { role: 'user', content: '¿Cuánto cuesta enviar 2,4 kg a Valencia?' },
+]
+```
+
+Funciona porque los modelos son muy buenos imitando patrones, pero ocupa contexto, y demasiadas instrucciones aumentan el riesgo de que el modelo deje de seguirlas.
+
+**Ajuste fino supervisado (SFT).** Mete la habilidad en los pesos a partir de ejemplos. Toolformer (Schick y otros, 2023) enseñó a un modelo a escribir las llamadas dentro del propio texto, como `[Calculator(5.1*7.3)→37.23]`, y a quedarse solo con las que de verdad le ayudaban a predecir lo que venía después. El problema de SFT es que imita: generaliza mal, y los datos buenos son difíciles de conseguir, porque muchas peticiones admiten varias llamadas correctas y los ejemplos suelen suponer que las herramientas nunca fallan.
+
+**Aprendizaje por refuerzo (RL).** El modelo prueba y recibe una recompensa, que con herramientas es fácil de comprobar: ¿eligió la herramienta correcta?, ¿con los argumentos correctos? ToolRL (Qian y otros, 2025) entrena con GRPO y dos recompensas, una por acertar nombres y parámetros y otra por el formato, y encontró que premiar razonamientos más largos no mejoraba el uso de herramientas. El libro cita Qwen3 y gpt-oss como modelos abiertos entrenados con RL y recompensas basadas en herramientas.
+
+<Aside kind="libro">
+  Para casi todo el trabajo de aplicación, la recomendación es usar un modelo que ya tenga tool calling nativo. Entrenar solo compensa si necesitas un formato fijo para herramientas conocidas (SFT) o un uso de herramientas robusto y general (RL), y en ese caso el libro prefiere RL porque generaliza mejor.
+</Aside>
+
+<Exercise id="validar-tool-call" title="Ejercicio: una llamada que nunca tumba el harness">
+  Escribe `executeToolCall(call, registry)`, la pieza que el bucle del módulo 4 llamará para cada `tool_call`. El código inicial funciona en el caso feliz, pero lanza excepciones y deja pasar llamadas inválidas. Ejecuta los tests y corrígelo hasta que pasen todos.
+
+  `call` es la llamada tal como llega de Chat Completions: `{ id, type: 'function', function: { name, arguments } }`, con `arguments` como texto JSON. `registry` es un objeto con una entrada por herramienta: la clave es el nombre y el valor es `{ parameters, run }`. `parameters` es un JSON Schema con `type: 'object'`, `properties` (cada propiedad con un único `type`: `'string'`, `'number'`, `'integer'`, `'boolean'`, `'array'` u `'object'`), `required` opcional y `additionalProperties` opcional. `run(args)` recibe el objeto ya parseado, puede ser `async` y puede lanzar errores.
+
+  La función nunca lanza y siempre devuelve `{ role: 'tool', tool_call_id, content }`, con `content` como texto. Antes de ejecutar comprueba, en este orden: que la herramienta es del registro (usa `Object.hasOwn`), que `arguments` es JSON y es un objeto, que están los campos de `required`, que cada campo tiene el `type` de su propiedad y que, si el esquema dice `additionalProperties: false`, no sobra ninguno. Sin bibliotecas: es la validación mínima que hace Ajv por ti. Cada error nombra lo que falla (la herramienta, el campo y el tipo esperado, o la palabra JSON), y los errores de la herramienta también vuelven como texto.
+</Exercise>
+
+<Quiz
+  id="llamadas-a-herramientas"
+  questions={[
+    {
+      question: 'Un modelo llama a cotizar_envio con peso_kg: 2400 para un paquete de 2,4 kg. La definición dice: «peso_kg: número. Peso del paquete». ¿Qué cambio en la definición ataca la causa?',
+      options: [
+        { text: 'Añadir un ejemplo a la descripción de la herramienta: «Calcula envíos, por ejemplo de Zaragoza a Valencia».', why: 'El ejemplo no dice nada del peso, que es justo lo que el modelo ha entendido mal.' },
+        { text: 'Decir la unidad y el formato en el parámetro: «Peso del paquete en kilogramos, con punto decimal. Ejemplo: 2.4».', correct: true, why: 'El modelo no sabía si el peso iba en gramos o en kilos. La unidad y un ejemplo en la descripción del parámetro eliminan la ambigüedad.' },
+        { text: 'Cambiar el tipo de peso_kg a string para aceptar cualquier formato.', why: 'Así aceptas "2400 g" y "2,4 kg" y trasladas el problema a la herramienta, que tendrá que adivinar.' },
+        { text: 'Añadir additionalProperties: false al esquema.', why: 'Eso rechaza campos que sobran. 2400 es un número válido en un campo que existe: el esquema no tiene nada que rechazar.' },
+      ],
+    },
+    {
+      question: 'Tu harness guarda las llamadas en el formato de Chat Completions. Una tiene el id call_k3X, y su resultado tiene que volver a Claude por la Messages API de Anthropic. ¿Qué escribes?',
+      options: [
+        { text: 'Un mensaje { role: "tool", tool_call_id: "call_k3X", content }.', why: 'Ese es el formato de Chat Completions. Anthropic no tiene rol tool.' },
+        { text: 'Un mensaje user con un bloque tool_result y su tool_use_id.', correct: true, why: 'El resultado va en el mensaje user que sigue al del asistente, como primer bloque de content, enlazado por tool_use_id con el id del bloque tool_use.' },
+        { text: 'Un elemento function_call_output con call_id.', why: 'Ese es el formato de la Responses API de OpenAI.' },
+        { text: 'Un mensaje assistant con un bloque tool_result tras el tool_use.', why: 'El resultado no lo escribe el asistente. En Anthropic, los bloques tool_result van en el mensaje user que sigue al del asistente.' },
+      ],
+    },
+    {
+      question: 'En los logs de vLLM con Qwen3.8-27B ves que el modelo ha generado <parameter=peso_kg> con el valor 2,4 kg dentro de un <tool_call>. El esquema dice que peso_kg es number. ¿Qué recibe tu código?',
+      options: [
+        { text: 'Un error 400 de vLLM, porque el valor no cumple el esquema.', why: 'El parser no valida contra el esquema; solo intenta convertir el valor al tipo y, si no puede, sigue.' },
+        { text: 'Un tool_call con peso_kg 2.4, porque el parser corrige el formato.', why: 'El parser convierte "2.4" en 2.4, pero no sabe que 2,4 kg es lo mismo. No adivina.' },
+        { text: 'Un tool_call cuyo arguments trae peso_kg como texto, "2,4 kg".', correct: true, why: 'El parser qwen3_coder usa el esquema para dar tipo a cada valor y, cuando la conversión falla, deja el texto. Por eso validas en tu código: tu validador tiene que rechazarlo.' },
+        { text: 'El texto del bloque <tool_call> en content, sin tool_calls.', why: 'El bloque está bien formado, así que el parser lo convierte en un tool_call. Solo el valor de un parámetro es incorrecto.' },
+      ],
+    },
+    {
+      question: 'Ajv rechaza una llamada: «peso_kg debe ser de tipo number». ¿Qué hace el harness?',
+      options: [
+        { text: 'Lanzar una excepción para que quede registrada.', why: 'El bucle se cae y el modelo pierde la ocasión de corregirse.' },
+        { text: 'Extraer el número con una expresión regular y ejecutar la herramienta.', why: 'Adivinar lo que quiso decir el modelo esconde errores: "2400 g" daría 2400 kilos.' },
+        { text: 'Devolver un mensaje tool que nombra el campo, el tipo esperado y pide repetir la llamada.', correct: true, why: 'Es la información que el modelo necesita para corregir la llamada en el paso siguiente.' },
+        { text: 'Repetir la misma llamada hasta que funcione.', why: 'Con los mismos argumentos fallará igual. Quien puede cambiarlos es el modelo, si ve el error.' },
+      ],
+    },
+    {
+      question: 'Tu registro es un objeto plano de funciones, { cotizar_envio, buscar_ultimo_pedido }, y buscas con tools[name]. El modelo llama a toString. ¿Qué pasa?',
+      options: [
+        { text: 'Nada: tools.toString es undefined y contestas que la herramienta no existe.', why: 'toString está en todos los objetos, heredado de Object.prototype, así que la búsqueda sí encuentra algo.' },
+        { text: 'El harness ejecuta Object.prototype.toString como si fuera una herramienta.', correct: true, why: 'La búsqueda encuentra una función heredada que no es tuya y la ejecuta. Por eso se comprueba con Object.hasOwn o se usa un Map.' },
+        { text: 'JavaScript lanza un TypeError y el bucle del agente se cae.', why: 'tools.toString existe y es una función, así que la llamada funciona: devuelve "[object Object]" y el harness lo trata como un resultado.' },
+        { text: 'Nada: la API solo deja llamar a herramientas declaradas en tools.', why: 'No cuentes con eso: con un modelo abierto o un formato por prompt, el nombre es texto que ha escrito el modelo, y nadie lo compara con tu lista antes que tu código.' },
+      ],
+    },
+    {
+      question: 'Usas un modelo sin tool calling nativo y le has pedido por prompt que responda con {"tool": ..., "kwargs": ...}. ¿Cómo le devuelves el resultado?',
+      options: [
+        { text: 'En un mensaje con role tool.', why: 'El modelo no se entrenó con ese rol y no sabe interpretarlo.' },
+        { text: 'En un mensaje user que empieza por «OBSERVATION:».', correct: true, why: 'El modelo lo lee como si la persona le contara lo que ha observado. Es la convención del libro para el modo por prompt.' },
+        { text: 'Añadiéndolo al final de su propio mensaje assistant.', why: 'Así parece que el modelo escribió el resultado, que es justo lo que nunca debe hacer.' },
+        { text: 'Reescribiendo el prompt de sistema con el resultado dentro.', why: 'Reescribir el prompt de sistema en cada paso rompe la caché de prefijo y puede borrar las definiciones de las herramientas.' },
+      ],
+    },
+  ]}
+/>
+
+<Sources
+  items={[
+    { title: 'Function calling', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/function-calling', note: 'Definiciones, function_call y function_call_output en la Responses API, modo strict y buenas prácticas.' },
+    { title: 'Handle tool calls', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls', note: 'Bloques tool_use y tool_result, is_error y dónde va el resultado.' },
+    { title: 'Qwen3.8-27B', by: 'Qwen, Alibaba Cloud, 2026', url: 'https://huggingface.co/Qwen/Qwen3.8-27B', note: 'Ficha del modelo y chat_template.jinja: el bloque <tools> y el formato <tool_call>.' },
+    { title: 'Qwen/Qwen3.8-27B, receta de despliegue', by: 'vLLM', url: 'https://recipes.vllm.ai/Qwen/Qwen3.8-27B', note: 'El comando vllm serve con --tool-call-parser qwen3_coder.' },
+    { title: 'qwen3coder_tool_parser.py', by: 'vLLM, código fuente', url: 'https://github.com/vllm-project/vllm/blob/01acf96c6f57914479e6bfe79d7bd5777a2fc49f/vllm/tool_parsers/qwen3coder_tool_parser.py', note: 'Cómo se convierte cada <parameter> al tipo del esquema, y qué pasa cuando no se puede.' },
+    { title: 'Tool calling', by: 'Ollama, documentación', url: 'https://docs.ollama.com/capabilities/tool-calling', note: 'La API nativa /api/chat entrega arguments como objeto.' },
+    { title: 'Toolformer: Language Models Can Teach Themselves to Use Tools', by: 'Schick y otros, 2023', url: 'https://arxiv.org/abs/2302.04761', note: 'Llamadas en línea aprendidas con SFT.' },
+    { title: 'ToolRL: Reward is All Tool Learning Needs', by: 'Qian y otros, 2025', url: 'https://arxiv.org/abs/2504.13958', note: 'Uso de herramientas aprendido con RL y recompensas verificables.' },
+    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro; el capítulo 5 trata herramientas, MCP y Skills.' },
+  ]}
+/>

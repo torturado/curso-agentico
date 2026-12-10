@@ -43,7 +43,7 @@ function ModuleNav({ current, onNavigate }: { current: string; onNavigate?: () =
               onClick={onNavigate}
               aria-current={module.slug === current ? 'page' : undefined}
               className={cn(
-                'grid grid-cols-[1.5rem_1fr_1rem] gap-x-2 rounded-md px-2 py-1.5 text-sm leading-snug',
+                'grid grid-cols-[1.5rem_minmax(0,1fr)_1rem] gap-x-2 rounded-md px-2 py-1.5 text-sm leading-snug',
                 module.slug === current ? 'bg-sunken text-ink' : 'text-ink-muted hover:text-ink',
               )}
             >

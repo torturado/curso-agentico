@@ -13,7 +13,7 @@ export function HomePage() {
 
   return (
     <div className="mx-auto max-w-page px-4 sm:px-6">
-      <section className="grid gap-10 pt-12 pb-16 sm:pt-16 lg:grid-cols-[1.15fr_1fr] lg:items-end lg:gap-14">
+      <section className="grid gap-10 pt-12 pb-16 sm:pt-16 lg:grid-cols-[1.15fr_minmax(0,1fr)] lg:items-end lg:gap-14">
         <div>
           <h1 className="type-display text-display text-balance">El modelo no ejecuta nada.</h1>
           <p className="mt-6 max-w-lesson text-lg leading-relaxed text-ink">
@@ -57,7 +57,7 @@ export function HomePage() {
               <li key={module.slug} className="border-b border-rule">
                 <Link
                   to={`/modulo/${module.slug}`}
-                  className="group grid grid-cols-[2.5rem_1fr] gap-x-3 py-4 sm:grid-cols-[3.5rem_1fr_auto] sm:items-baseline"
+                  className="group grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 py-4 sm:grid-cols-[3.5rem_minmax(0,1fr)_auto] sm:items-baseline"
                 >
                   <span className="type-display text-3xl leading-none text-ink-muted tabular-nums group-hover:text-ink">
                     {module.number}

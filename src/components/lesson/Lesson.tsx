@@ -14,7 +14,7 @@ export function Objectives({ items }: { items: ReadonlyArray<ReactNode> }) {
         {items.map((item, index) => (
           // Authored, fixed list.
           // oxlint-disable-next-line react/no-array-index-key
-          <li key={index} className="grid grid-cols-[1.25rem_1fr] text-ui leading-snug">
+          <li key={index} className="grid grid-cols-[1.25rem_minmax(0,1fr)] text-ui leading-snug">
             <span aria-hidden className="text-ink-muted">
               –
             </span>

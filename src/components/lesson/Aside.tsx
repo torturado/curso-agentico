@@ -24,7 +24,7 @@ type AsideProps = {
 export function Aside({ kind, title, children }: AsideProps) {
   const { icon: Icon, title: defaultTitle, tone } = kinds[kind]
   return (
-    <aside className="my-6 grid grid-cols-[1rem_1fr] gap-x-3 border-l-2 border-rule-strong py-1 pl-4">
+    <aside className="my-6 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 border-l-2 border-rule-strong py-1 pl-4">
       <Icon aria-hidden className={cn('mt-1 size-4', tone)} />
       <div className="min-w-0">
         <p className={cn('type-label text-sm', tone)}>{title ?? defaultTitle}</p>

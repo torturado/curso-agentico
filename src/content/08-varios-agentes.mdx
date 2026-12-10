@@ -1,1 +1,267 @@
-Este módulo está en preparación.
+import { Aside } from '@/components/lesson/Aside'
+import { Figure, Objectives, Sources } from '@/components/lesson/Lesson'
+import { Predict } from '@/components/lesson/Predict'
+import { Quiz } from '@/components/lesson/Quiz'
+import { OrchestratorSimulator } from '@/widgets/varios-agentes/OrchestratorSimulator'
+import { SingleOrMultiDrill } from '@/widgets/varios-agentes/SingleOrMultiDrill'
+
+<Objectives
+  items={[
+    'Decidir si una tarea pide un agente o varios, y defender la decisión con los criterios del libro.',
+    'Escribir la definición de un subagente como herramienta y el brief que le pasa el orquestador.',
+    'Estimar los tokens y el tiempo de un reparto entre subagentes, en paralelo y uno detrás de otro.',
+    'Encontrar un fallo dentro de la trayectoria de un subagente.',
+  ]}
+/>
+
+En el módulo 1 viste la escala de autonomía: un prompt, un flujo fijo, un agente y, al final, varios agentes. Hasta ahora has trabajado con uno: un modelo, un bucle como el del módulo 4, unas herramientas y un contexto. Un **sistema multiagente** reparte el trabajo entre varios, cada uno con su propio bucle, sus herramientas y su contexto, que colaboran, se coordinan o compiten por un objetivo común.
+
+Repartir parece gratis y no lo es. Este módulo trata de cuándo compensa, de cómo se monta con lo que ya sabes y de dónde se rompe.
+
+## Uno o varios
+
+<Predict
+  id="varios-agentes-partir-el-de-envios"
+  question="Tu agente de envíos responde bien con dos herramientas, buscar_ultimo_pedido y cotizar_envio. Lo partes en un orquestador y dos subagentes, uno por herramienta. ¿Qué esperas?"
+  options={[
+    'Respuestas mejores y más baratas: cada subagente es un especialista.',
+    'Las mismas respuestas, con más llamadas, más tokens y más tiempo.',
+    'Respuestas más rápidas, porque los subagentes trabajan en paralelo.',
+    'Ningún cambio: el orquestador hace lo mismo que hacía el agente.',
+  ]}
+  answer={1}
+>
+  Cotizar necesita el peso y el almacén que devuelve la búsqueda del pedido: los pasos van en cadena y no hay nada que hacer en paralelo. Cada subagente añade su propio prompt de sistema, sus llamadas al modelo y un traspaso donde se puede perder información, y pasas de una trayectoria que evaluar a tres. Con dos herramientas tampoco hay un problema de elección que repartir.
+</Predict>
+
+El libro pone en un lado tres beneficios y en el otro tres costes:
+
+| Beneficio | Coste |
+| --- | --- |
+| **Colaboración**: problemas complejos y variados se vuelven abordables con agentes que trabajan juntos. | **Complejidad**: hay que orquestar y gestionar cómo se hablan. |
+| **Escalabilidad**: puedes añadir agentes sin frenar el sistema si trabajan en paralelo. | **Cómputo**: cada agente más sobre un modelo potente multiplica el gasto. |
+| **Velocidad**: el trabajo en paralelo y los especialistas terminan antes que un generalista en serie. | **Evaluación**: evaluar un agente ya es difícil; evaluar varios que interactúan, más. |
+
+De ahí salen sus criterios. Varios agentes compensan cuando la tarea se divide en subtareas distintas que piden herramientas distintas, cuando las subtareas se pueden hacer en paralelo, cuando un solo agente tendría que elegir entre decenas o cientos de herramientas, cuando el trabajo tiene una estructura de revisión o debate, o cuando los agentes viven en organizaciones distintas. Un solo agente basta cuando la tarea cabe en un juego de herramientas y un contexto, cuando el coste importa, o cuando todavía no sabes evaluar ni trazar varios agentes.
+
+<Aside kind="libro">
+  El libro dice que los sistemas multiagente no salen gratis y que no hay un patrón ni un framework que sea el mejor para todo: hay que experimentar. Su argumento práctico más fuerte a favor de los subagentes es el reparto de herramientas: un orquestador que tiene que escoger entre muchísimas herramientas se equivoca, y uno que escoge entre pocos especialistas, no tanto.
+</Aside>
+
+<Aside kind="actual" title="Dato con fecha: junio de 2025">
+  Anthropic publicó cómo construyó su sistema de investigación con varios agentes. En sus datos, un agente gasta unas 4 veces los tokens de una conversación de chat y un sistema multiagente, unas 15 veces. El sistema destaca en preguntas que abren varias líneas de investigación independientes. Las tareas que obligan a todos los agentes a compartir el mismo contexto, o que tienen muchas dependencias entre ellos, encajan peor; según Anthropic, la mayoría de las tareas de código tienen menos partes paralelizables que la investigación.
+</Aside>
+
+<Figure caption="Seis casos. Decide en cada uno si usarías un agente o varios antes de leer la explicación.">
+  <SingleOrMultiDrill />
+</Figure>
+
+## Subagentes como herramientas
+
+Si decides repartir, empieza por la forma más simple: un **orquestador** central que asigna el trabajo, con los **subagentes como herramientas**. Cada subagente es una función que ejecuta su propio bucle de agente y devuelve su respuesta final. El orquestador la ve como cualquier otra herramienta: un nombre, una descripción y unos parámetros. No hace falta ningún framework; basta con el bucle que escribiste en el módulo 4.
+
+```js
+async function investigarPasarela(brief) {
+  const run = await runAgent({
+    model: modeloRapido,               // basta uno más barato
+    tools: { buscar_web, leer_pagina }, // solo las suyas
+    messages: [
+      { role: 'system', content: SISTEMA_SUBAGENTE },
+      { role: 'user', content: JSON.stringify(brief) },
+    ],
+    maxSteps: 8,
+  })
+  if (run.status !== 'completed') {
+    return JSON.stringify({ error: `sin terminar: ${run.status}` })
+  }
+  return run.answer  // la respuesta final, no su historial
+}
+```
+
+La **descripción de la herramienta es el contrato** del subagente: es lo único que el orquestador sabe de él antes de llamarlo. Escríbela como escribirías la de cualquier herramienta (módulo 3): qué hace, cuándo usarla, qué necesita y qué devuelve.
+
+```json
+{
+  "type": "function",
+  "function": {
+    "name": "investigar_pasarela",
+    "description": "Lanza un subagente que investiga UNA pasarela de pago para una tienda online en España y devuelve un JSON con: comision_tarjeta_europea, cuota_mensual_eur, bizum, abono_dias_habiles, fuente, fecha_fuente y sin_confirmar. El subagente solo ve lo que le pasas en los argumentos. Llámala una vez por pasarela; las llamadas pueden ir en paralelo.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "pasarela": { "type": "string" },
+        "objetivo": { "type": "string" },
+        "preguntas": { "type": "array", "items": { "type": "string" } },
+        "fuentes": { "type": "string" },
+        "limites": { "type": "string" }
+      },
+      "required": ["pasarela", "objetivo", "preguntas", "fuentes", "limites"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+<Aside kind="libro">
+  El libro monta así su sistema de ejemplo: un agente de matemáticas con `add`, `subtract` y `multiply`, un agente de fechas con `today` y `days_between`, y un orquestador que solo tiene `ask_math_agent` y `ask_date_agent`. Ante «si ahorro 4 € al día hasta 2030, ¿cuánto tendré?», el orquestador decidió por sí mismo preguntar primero los días al agente de fechas y después la multiplicación al de matemáticas. Sus recomendaciones: el modelo más capaz para el orquestador, y a cada especialista solo sus propias herramientas.
+</Aside>
+
+## Lo que se pasan los agentes es contexto
+
+Cada mensaje que va de un agente a otro acaba en la ventana de contexto de alguien. Diseñarlos es ingeniería de contexto, como en el módulo 5: demasiado, demasiado poco o en mal formato, y el resultado empeora. El libro lo resume en dos reglas: al subagente, una entrada enfocada, no todo el historial; de vuelta, una respuesta concisa o un documento estructurado, no una conversación.
+
+Un buen **brief** dice al subagente para qué trabaja, qué tiene que averiguar, qué fuentes valen y dónde termina su trabajo:
+
+```json
+{
+  "pasarela": "Cierzo",
+  "objetivo": "Condiciones actuales de Cierzo para una tienda online española con unos 400 cobros al mes de 45 € de media, casi todos con tarjeta española.",
+  "preguntas": [
+    "Comisión por cobro con tarjeta europea de consumo",
+    "Cuota mensual",
+    "¿Acepta Bizum?",
+    "Días hábiles hasta el abono"
+  ],
+  "fuentes": "Solo la web oficial de la pasarela. Si un dato no aparece allí, déjalo en null y anótalo en sin_confirmar.",
+  "limites": "No compares con otras pasarelas ni recomiendes nada: eso lo hace el orquestador."
+}
+```
+
+<Aside kind="actual" title="Dato con fecha: junio de 2025">
+  En el mismo informe, Anthropic cuenta que cada subagente necesita un objetivo, un formato de salida, indicaciones sobre qué herramientas y fuentes usar, y unos límites claros para su tarea.
+</Aside>
+
+<Predict
+  id="varios-agentes-tiempo-en-paralelo"
+  question="Un orquestador tarda 7 s en repartir el trabajo y 6 s en escribir la respuesta final. Sus tres subagentes tardan 9, 10 y 12 s. ¿Cuánto tarda todo si lanza los subagentes en paralelo?"
+  options={['12 s', '13 s', '25 s', '44 s']}
+  answer={2}
+>
+  7 + 12 + 6 = 25 s: en paralelo, el orquestador espera al subagente más lento. Uno detrás de otro serían 7 + 9 + 10 + 12 + 6 = 44 s. Los tokens, en cambio, se suman siempre: el paralelismo ahorra tiempo, no tokens.
+</Predict>
+
+<Figure caption="Empieza con «Un solo agente» y lee la respuesta final. Cambia a «Orquestador y tres subagentes» y mira la tabla de tokens y la última petición del orquestador. Después cambia a «Un brief enfocado» y a «Un JSON estructurado», y prueba «Uno detrás de otro». Cuando la recomendación salga incorrecta, busca en qué trayectoria entró el error antes de seguir leyendo. Las pasarelas, sus webs y sus precios son inventados; el modelo está guionizado y los tokens se cuentan con o200k_base.">
+  <OrchestratorSimulator />
+</Figure>
+
+Lo que enseña el simulador, de una opción a la siguiente:
+
+- **Toda la conversación de ida.** Cada subagente recibe el chat entero: los pedidos pendientes, la descripción de unas botas, la política de devoluciones. Lo paga en cada una de sus llamadas y no le sirve para nada.
+- **La transcripción entera de vuelta.** El orquestador recibe las tres trayectorias completas, con las páginas leídas, y su última petición se multiplica: de unos 1200 a unos 5600 tokens con la conversación de ida, y de unos 1800 a unos 4800 con el brief. Es la ventana que más importa del sistema, y la estás llenando de ruido.
+- **El brief y el JSON.** Escribir tres briefs cuesta al orquestador tokens de salida y unos segundos, pero cada subagente sabe qué buscar y dónde, y devuelve unos pocos campos que el orquestador puede comparar.
+- **En paralelo o uno detrás de otro.** Con los mismos tokens, el tiempo con el brief pasa de unos 29 s a unos 53 s: en paralelo, el orquestador solo espera al subagente más lento.
+
+Compara también los totales. Aquí, con briefs y JSON, el reparto envía algo menos que el agente único, porque cada subagente no arrastra las páginas de los otros dos, aunque genera más tokens y hace once llamadas en lugar de siete. Con la conversación de ida y la transcripción de vuelta, envía bastante más. En un sistema real, cada subagente explora mucho más que una búsqueda y una página: de ahí salen las 15 veces que mide Anthropic.
+
+<Aside kind="propia">
+  Pide en el resultado estructurado la fuente y su fecha, como `fuente` y `fecha_fuente` aquí, y compruébalas en código antes de que el orquestador las use. Una regla tan simple como rechazar fuentes de más de un año habría parado el error que vas a buscar ahora.
+</Aside>
+
+## Lee la trayectoria de cada subagente
+
+Con «Toda la conversación», la respuesta final recomienda Alba y dice que Cierzo cobra un 2,5 %. La web oficial de Cierzo dice otra cosa. Si solo miras la trayectoria del orquestador, no ves ningún paso que falle: llamó a tres subagentes, recibió tres resultados y los comparó bien. Como mucho, si pediste el JSON estructurado, ves una `fecha_fuente` de 2023 que nadie comprobó.
+
+El fallo está dentro del subagente de Cierzo. Ábrelo en el simulador: buscó, recibió tres resultados y leyó el primero, una entrada de blog de marzo de 2023, en lugar de la página oficial de tarifas, que aparecía justo debajo con fecha de noviembre de 2026. Nadie le había dicho qué fuentes valían. Con el brief, que sí lo dice, lee la página oficial y la recomendación cambia.
+
+El agente único comete el mismo error por la misma razón. Lo que lo arregla es la instrucción sobre las fuentes, no el número de agentes.
+
+<Aside kind="libro">
+  El libro insiste en revisar la trayectoria de cada agente, no solo la del orquestador. La del orquestador da una visión abstracta: para saber si un subagente siguió un camino correcto y eficiente, tienes que leer la suya. Guárdalas todas, con la misma estructura que la del módulo 4.
+</Aside>
+
+## Topologías
+
+La forma en que se reparten las tareas y se comunican los agentes es la **topología** del sistema. El libro describe cuatro:
+
+| Topología | Cómo funciona | A favor | En contra |
+| --- | --- | --- | --- |
+| Centralizada | Un orquestador reparte las tareas y gestiona la comunicación | La más fácil de montar y la más usada | Si el orquestador falla, cae todo |
+| Descentralizada | Agentes con responsabilidades parecidas, sin líder | La más robusta ante el fallo de un agente | Muchos agentes capaces y mucha comunicación |
+| Jerárquica | Niveles con distinta autoridad, como una organización | Intuitiva; reparte bien la especialización | La que más mensajes necesita |
+| Federada | Agentes en organizaciones distintas que solo comparten resultados | Colaborar sin sacar datos de cada organización | Joven; depende de estándares compartidos |
+
+Empieza por la centralizada. Pasa a la jerárquica (orquestadores de orquestadores) cuando un solo orquestador tenga demasiados subagentes entre los que elegir.
+
+## Sistemas que conviene conocer
+
+- **CAMEL** se basa en juegos de rol: un agente que hace de usuario da instrucciones y otro que hace de asistente las ejecuta, después de que un tercero convierta la idea inicial en una tarea detallada.
+- **MetaGPT** imita una empresa de software con procedimientos fijos, en los que el trabajo pasa del jefe de proyecto al arquitecto y de este al ingeniero. Los agentes se comunican sobre todo con documentos y diagramas, no con conversación, y el ingeniero ejecuta su código para corregirse.
+- **Generative Agents** simula un pueblo, Smallville, con 25 agentes. Cada uno tiene memoria, planificación y reflexión, y recupera recuerdos según lo recientes, importantes y relevantes que sean.
+- **Deep research.** El sistema de Anthropic tiene un agente investigador principal que coordina agentes de búsqueda en paralelo y un agente de citas que atribuye las fuentes.
+- **AI co-scientist**, de Google, genera hipótesis científicas con un supervisor y agentes de generación, reflexión, ranking, proximidad, evolución y metarrevisión. El ranking se hace con torneos tipo Elo en forma de debates.
+
+## Entre agentes, A2A; para herramientas, MCP
+
+Todo lo anterior ocurre dentro de tu código: el orquestador llama a sus subagentes como funciones. Cuando el otro agente vive en otra organización, con su propia infraestructura, ya no puedes envolverlo en una función tuya. Es la topología federada, y para ella está **A2A** (Agent2Agent), que viste en el [módulo 7](#/modulo/mcp-y-skills): cada agente publica una agent card con lo que sabe hacer, y los agentes se descubren y trabajan juntos sin integraciones a medida. La regla del libro es corta: A2A entre agentes, MCP para herramientas. Un mismo agente puede recibir una tarea por A2A y usar herramientas por MCP para cumplirla.
+
+<Quiz
+  id="varios-agentes"
+  questions={[
+    {
+      question: 'Tienes que comparar 15 proveedores leyendo la documentación de cada uno, y cada documentación ocupa unos 20.000 tokens. ¿Qué arquitectura eliges?',
+      options: [
+        { text: 'Un solo agente que lea las 15 documentaciones y compare.', why: 'Su ventana acabaría con unos 300.000 tokens de documentación que reenvía en cada llamada, y la calidad baja cuando el contexto crece.' },
+        { text: 'Un orquestador con un subagente por proveedor, en paralelo, que devuelvan un resultado estructurado.', correct: true, why: 'Son subtareas independientes y paralelizables. Cada subagente lee una documentación y el orquestador compara 15 resultados cortos.' },
+        { text: 'Quince agentes sin orquestador que se hablen entre ellos hasta ponerse de acuerdo.', why: 'Una topología descentralizada necesita muchos agentes capaces y mucha comunicación. Aquí no aporta nada sobre un orquestador.' },
+        { text: 'Un orquestador que pase a cada subagente toda la conversación y reciba sus transcripciones.', why: 'Es la arquitectura correcta con los traspasos equivocados: cada subagente paga la conversación y el orquestador recibe quince transcripciones enteras.' },
+      ],
+    },
+    {
+      question: 'Con los subagentes como herramientas, ¿qué sabe el orquestador de un subagente antes de llamarlo?',
+      options: [
+        { text: 'La definición de la herramienta que lo envuelve.', correct: true, why: 'Su nombre, su descripción y sus parámetros. La descripción es el contrato: qué hace, qué necesita y qué devuelve. Después de llamarlo, solo ve el resultado que devuelve la función.' },
+        { text: 'Su prompt de sistema y la lista de sus herramientas.', why: 'Eso vive dentro de la función que envuelve al subagente. El orquestador no lo ve salvo que lo pongas en la descripción.' },
+        { text: 'Lo que hizo el subagente en llamadas anteriores.', why: 'Las trayectorias de los subagentes no llegan al orquestador; por eso tienes que leerlas tú.' },
+        { text: 'Nada: el harness decide a qué subagente llamar.', why: 'Quien elige es el modelo del orquestador, y elige leyendo las definiciones de sus herramientas.' },
+      ],
+    },
+    {
+      question: 'Un orquestador gasta 5000 tokens y tarda 10 s en total entre repartir el trabajo y escribir la respuesta. Lanza 4 subagentes en paralelo; cada uno gasta 6000 tokens y tarda 12 s. ¿Cuánto cuesta y cuánto tarda todo?',
+      options: [
+        { text: '29.000 tokens y 22 s.', correct: true, why: 'Los tokens se suman siempre: 5000 + 4 × 6.000. El tiempo es el del orquestador más el del subagente más lento: 10 + 12.' },
+        { text: '29.000 tokens y 58 s.', why: 'Ese sería el tiempo con los subagentes uno detrás de otro: 10 + 4 × 12.' },
+        { text: '11.000 tokens y 22 s.', why: 'El paralelismo no comparte tokens: cada subagente paga los suyos.' },
+        { text: '6000 tokens y 12 s.', why: 'Es lo que gasta y tarda un solo subagente, sin contar el orquestador ni los otros tres.' },
+      ],
+    },
+    {
+      question: 'La respuesta final recomienda Alba porque Cierzo cobra un 2,5 %, pero la web oficial de Cierzo dice un 0,9 %. La trayectoria del orquestador no muestra ningún error. ¿Qué haces primero?',
+      options: [
+        { text: 'Leer la trayectoria del subagente de Cierzo y ver qué fuente usó.', correct: true, why: 'El orquestador solo vio el resultado; el error entró antes, dentro del subagente. Su trayectoria dice qué buscó, qué página leyó y de qué fecha era.' },
+        { text: 'Pedir en el prompt del orquestador que compruebe mejor los datos.', why: 'Puede que haga falta, pero antes tienes que saber qué pasó. Con los datos que recibió, el orquestador comparó bien.' },
+        { text: 'Cambiar el orquestador por un modelo más capaz.', why: 'El orquestador hizo bien su parte. El fallo no está en su razonamiento.' },
+        { text: 'Repetir la ejecución para ver si sale lo mismo.', why: 'Repetir sin mirar no te dice dónde está el fallo, y si el buscador devuelve lo mismo, saldrá igual.' },
+      ],
+    },
+    {
+      question: 'El orquestador va a delegar la investigación de la pasarela Cierzo. ¿Qué debe incluir el brief que le pasa al subagente?',
+      options: [
+        { text: 'El objetivo, las preguntas, las fuentes y toda la conversación, por si le falta contexto.', why: 'La conversación entera la paga en cada una de sus llamadas y no le dice nada que el brief no diga ya.' },
+        { text: 'Solo «Investiga Cierzo».', why: 'No dice para qué, qué datos buscar, qué fuentes valen ni dónde parar.' },
+        { text: 'El objetivo, las preguntas concretas, qué fuentes valen y qué no debe hacer.', correct: true, why: 'Es un brief enfocado: el subagente sabe qué buscar y dónde, y no carga con lo que no necesita.' },
+        { text: 'El objetivo y las preguntas; las fuentes las elige el subagente, que es quien busca.', why: 'Sin regla de fuentes, el subagente del simulador lee un blog de 2023 y la recomendación cambia. Qué fuentes valen lo decide quien conoce la tarea.' },
+      ],
+    },
+    {
+      question: 'Tu agente tiene que consultar la base de datos de pedidos de tu empresa y, además, pedir plazos al agente de ventas de un proveedor, que funciona en la infraestructura de otra empresa. ¿Qué usas para cada cosa?',
+      options: [
+        { text: 'MCP para la base de datos y A2A para el agente del proveedor.', correct: true, why: 'MCP conecta agentes con herramientas y datos; A2A conecta agentes entre sí, también entre organizaciones.' },
+        { text: 'A2A para las dos.', why: 'La base de datos no es un agente: no planifica ni negocia. Es una herramienta, y para eso está MCP.' },
+        { text: 'MCP para las dos: el agente del proveedor es una herramienta más.', why: 'Un agente de otra organización que publica lo que sabe hacer, pide más datos y devuelve tareas largas es justo el caso para el que existe A2A.' },
+        { text: 'Llamadas HTTP a medida para las dos.', why: 'Funciona para una integración, pero cada agente o herramienta nueva pide otra a medida. Los protocolos existen para no tener que hacerlo.' },
+      ],
+    },
+  ]}
+/>
+
+<Sources
+  items={[
+    { title: 'How we built our multi-agent research system', by: 'Anthropic, 2025', url: 'https://www.anthropic.com/engineering/multi-agent-research-system', note: 'Orquestador con subagentes en paralelo, coste en tokens y qué necesita cada brief.' },
+    { title: 'Agent2Agent (A2A) Protocol Specification', by: 'Proyecto A2A', url: 'https://a2a-protocol.org/latest/specification/', note: 'Agent card y relación con MCP.' },
+    { title: 'CAMEL: Communicative Agents for “Mind” Exploration of Large Language Model Society', by: 'Li y otros, 2023', url: 'https://arxiv.org/abs/2303.17760' },
+    { title: 'MetaGPT: Meta Programming for A Multi-Agent Collaborative Framework', by: 'Hong y otros, 2023', url: 'https://arxiv.org/abs/2308.00352' },
+    { title: 'Generative Agents: Interactive Simulacra of Human Behavior', by: 'Park y otros, 2023', url: 'https://arxiv.org/abs/2304.03442' },
+    { title: 'Accelerating scientific discovery with Co-Scientist', by: 'Gottweis y otros, 2025', url: 'https://arxiv.org/abs/2502.18864', note: 'El AI co-scientist de Google.' },
+    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Capítulo 8, sistemas multiagente.' },
+  ]}
+/>

@@ -44,6 +44,7 @@ export function Predict({ id, question, options, answer, children }: PredictProp
       <div className="mt-3">
         <ChoiceList
           name={id}
+          shuffleKey={id}
           options={options}
           chosen={chosen}
           correct={answer}

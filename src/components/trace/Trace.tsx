@@ -19,12 +19,12 @@ type WireProps = {
 export function Wire({ speaker, meta, label, children, className }: WireProps) {
   const style = roleStyle[speaker]
   return (
-    <div className={cn('relative grid grid-cols-[3px_1fr] gap-x-3', className)}>
+    <div className={cn('relative grid grid-cols-[3px_minmax(0,1fr)] gap-x-3', className)}>
       <span aria-hidden className={cn('rounded-full', style.rail)} />
       <div className="min-w-0 py-0.5">
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className={cn('type-label', style.text)}>{label ?? style.label}</span>
-          {meta ? <span className="font-mono text-xs text-ink-muted">{meta}</span> : null}
+          {meta ? <span className="font-mono text-xs wrap-anywhere text-ink-muted">{meta}</span> : null}
         </div>
         <div className="mt-0.5 min-w-0">{children}</div>
       </div>
@@ -61,7 +61,7 @@ export function MessageView({ message }: { message: ChatMessage }) {
   if (message.role === 'assistant') {
     return (
       <Wire speaker="assistant">
-        {message.content ? <p className="text-ui leading-snug">{message.content}</p> : null}
+        {message.content ? <p className="text-ui leading-snug whitespace-pre-line">{message.content}</p> : null}
         {message.tool_calls?.map((call) => (
           <ToolCallView key={call.id} call={call} />
         ))}
@@ -70,7 +70,12 @@ export function MessageView({ message }: { message: ChatMessage }) {
   }
   return (
     <Wire speaker={message.role}>
-      <p className={cn('leading-snug', message.role === 'system' ? 'text-sm text-ink-muted' : 'text-ui')}>
+      <p
+        className={cn(
+          'leading-snug whitespace-pre-line',
+          message.role === 'system' ? 'text-sm text-ink-muted' : 'text-ui',
+        )}
+      >
         {message.content}
       </p>
     </Wire>

@@ -51,7 +51,7 @@ Parece poco, y lo es. Lo difícil no es escribirlo, sino no saltarse ninguna de 
 
 <Predict
   id="harness-sin-resultado"
-  question="Un harness ejecuta la herramienta pero no añade el resultado al historial. ¿Qué pasa cuando vuelve a llamar al modelo a través de una API compatible con OpenAI?"
+  question="Un harness añade al historial el mensaje assistant con la tool_call y ejecuta la herramienta, pero no añade el mensaje tool con el resultado. ¿Qué pasa cuando vuelve a llamar al modelo a través de la API de Chat Completions de OpenAI, con un modelo que admite herramientas en ella?"
   options={[
     'El modelo pide otra vez la misma herramienta, y así sin fin.',
     'El modelo se inventa el resultado y responde.',
@@ -60,7 +60,7 @@ Parece poco, y lo es. Lo difícil no es escribirlo, sino no saltarse ninguna de 
   ]}
   answer={2}
 >
-  La API comprueba que cada `tool_call` del asistente tenga su mensaje `tool` con el mismo `tool_call_id` antes de que la conversación siga, y rechaza la petición si falta. Anthropic aplica la misma regla a sus bloques `tool_use` y `tool_result`. Con un modelo sin tool calling nativo, donde nadie hace esa comprobación, lo habitual es la primera opción: el modelo no ve resultado y repite la llamada. La última opción nunca ocurre: el modelo no guarda nada entre llamadas.
+  La API de OpenAI comprueba que cada `tool_call` del asistente tenga su mensaje `tool` con el mismo `tool_call_id` antes de que la conversación siga, y rechaza la petición si falta. Anthropic aplica la misma regla a sus bloques `tool_use` y `tool_result`. No todos los servidores compatibles hacen esa comprobación (vLLM, por ejemplo, no la hace), y con un modelo sin tool calling nativo no la hace nadie. En esos casos, lo habitual es que el modelo, al no ver resultado, repita la llamada. Lo que nunca ocurre es que recuerde el resultado por su cuenta: el modelo no guarda nada entre llamadas.
 </Predict>
 
 ## El simulador
@@ -69,7 +69,7 @@ El agente atiende a un cliente que pregunta cuánto le cuesta enviar su último 
 
 Fíjate en un detalle del guion: la primera vez, el modelo escribe el peso como `"2,4 kg"`, en texto y con coma decimal, que es como lo escribiría alguien en España. Es el tipo de error que los modelos reales cometen a diario.
 
-<Figure caption="Recorre primero la traza con el harness correcto. Después apaga un interruptor cada vez, empezando por «Validar argumentos», y mira la pestaña «Lo que recibe el modelo» en el paso donde algo cambia. Los tokens se cuentan con el tokenizador o200k_base sobre el JSON enviado.">
+<Figure caption="Recorre primero la traza con el harness correcto. Después apaga un interruptor cada vez, empezando por «Validar argumentos», y mira la pestaña «Lo que recibe el modelo» en el paso donde algo cambia. La captura de excepciones solo se nota con la validación apagada: con ella encendida, el error se detiene antes de llegar a la herramienta. Los tokens se cuentan con el tokenizador o200k_base sobre el JSON enviado.">
   <AgentLoopSimulator />
 </Figure>
 
@@ -77,24 +77,25 @@ Fíjate en un detalle del guion: la primera vez, el modelo escribe el peso como 
 
 Cada interruptor del simulador es una guarda. Cuando falta una, la traza deja una firma reconocible. Aprender esas firmas es lo que te permite depurar un agente leyendo su trayectoria en vez de retocar el prompt a ciegas.
 
+<Predict
+  id="harness-quien-para"
+  question="El servicio de tarifas está caído y cada llamada devuelve un 503. ¿Qué puede garantizar que el agente deje de intentarlo, aunque el modelo insista?"
+  options={[
+    'Una instrucción en el prompt de sistema: «Tras tres errores seguidos, deja de intentarlo y avisa al cliente».',
+    'Un límite de pasos en el harness.',
+    'El propio error 503, que le dice al modelo que el servicio no responde.',
+    'Reintentar dentro de cotizar_envio, con esperas cada vez más largas.',
+  ]}
+  answer={1}
+>
+  Un buen modelo suele rendirse tras dos o tres errores, y una instrucción en el prompt o un error claro le ayudan a hacerlo, pero «suele» no es una garantía: las dos cosas son información para el modelo, y el modelo puede insistir. Reintentar dentro de la herramienta solo alarga cada paso: si el servicio sigue caído, el modelo recibe el mismo error y puede volver a llamar. El harness es el único que puede asegurarlo, con un límite de pasos y, en producción, también de tokens y de tiempo. Activa «El servicio de tarifas está caído» y apaga el límite en el simulador: el modelo guionizado insiste, como haría uno real en un mal día.
+</Predict>
+
 ### 1. Un límite de pasos
 
 Sin `max_steps`, un modelo que insiste en una herramienta caída repite la llamada indefinidamente y cada vuelta reenvía todo el historial. El límite no es una sugerencia para el modelo: es una garantía del harness. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`) para que quien llamó sepa que no hay respuesta, en vez de recibir un silencio.
 
 **Firma en la traza:** la misma `tool_call` repetida con los mismos argumentos y el número de tokens enviados creciendo en cada paso.
-
-<Predict
-  id="harness-quien-para"
-  question="El servicio de tarifas está caído y cada llamada devuelve un 503. ¿Quién debe decidir que el agente deje de intentarlo?"
-  options={[
-    'El modelo, en cuanto vea el error.',
-    'El harness, con un límite que no depende del modelo.',
-    'El servicio de tarifas, cuando vuelva a funcionar.',
-  ]}
-  answer={1}
->
-  Un buen modelo suele rendirse tras dos o tres errores, pero «suele» no es una garantía. El harness es el único que puede asegurarlo, con un límite de pasos y, en producción, también de tokens y de tiempo. Activa «El servicio de tarifas está caído» y apaga el límite en el simulador: el modelo guionizado insiste, como haría uno real en un mal día.
-</Predict>
 
 ### 2. Validar los argumentos
 
@@ -112,7 +113,7 @@ Las herramientas fallan: timeouts, permisos, bugs. Si la excepción sube hasta e
 
 El modelo no ve lo que ejecutas. Solo sabe lo que pasó si añades un mensaje `tool` por cada llamada, con el mismo `tool_call_id`, y en el mismo orden. Si una respuesta trae varias `tool_calls`, contéstalas todas antes de volver al modelo.
 
-**Firma en la traza:** un 400 de la API, o, con modelos sin tool calling nativo, la misma llamada repetida porque el modelo no ve su resultado.
+**Firma en la traza:** un 400 de la API de OpenAI o de Anthropic, o, con servidores que no lo comprueban y con modelos sin tool calling nativo, la misma llamada repetida porque el modelo no ve su resultado.
 
 ### 5. Reenviar la conversación
 
@@ -166,10 +167,10 @@ Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 
   id="el-harness"
   questions={[
     {
-      question: 'En una traza, el modelo llama tres veces seguidas a buscar_ultimo_pedido con los mismos argumentos, y los mensajes enviados al modelo no contienen ningún mensaje tool. El modelo no tiene tool calling nativo. ¿Qué guarda falta?',
+      question: 'En una traza, el modelo llama tres veces seguidas a buscar_ultimo_pedido con los mismos argumentos, y las peticiones al modelo no contienen ningún resultado de herramienta: ni mensajes tool ni observaciones. El modelo no tiene tool calling nativo. ¿Qué guarda falta?',
       options: [
-        { text: 'El límite de pasos.', why: 'El límite acabaría cortando la repetición, pero no es lo que la provoca. Sin mensajes tool, el modelo nunca ve el resultado.' },
-        { text: 'Devolver cada resultado al historial.', correct: true, why: 'El modelo repite la llamada porque no ve su resultado. Con una API nativa verías un 400; con ReAct por prompt, esta repetición.' },
+        { text: 'El límite de pasos.', why: 'El límite acabaría cortando la repetición, pero no es lo que la provoca. Sin resultados en el historial, el modelo nunca ve lo que devolvió la herramienta.' },
+        { text: 'Devolver cada resultado al historial.', correct: true, why: 'El modelo repite la llamada porque no ve su resultado. Sin tool calling nativo, el resultado vuelve como una observación en un mensaje user; aquí no vuelve de ninguna forma. Con la API de OpenAI o la de Anthropic y tool calling nativo verías un 400.' },
         { text: 'La validación de argumentos.', why: 'Los argumentos son correctos y la herramienta se ejecuta. El problema está después.' },
         { text: 'Reenviar la conversación entre turnos.', why: 'Eso afecta a preguntas posteriores del usuario, no a la repetición dentro de un mismo turno.' },
       ],
@@ -178,7 +179,7 @@ Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 
       question: '¿Cuándo termina un turno en un harness con tool calling nativo?',
       options: [
         { text: 'Cuando el modelo llama a una herramienta final_answer.', why: 'Esa es la convención de ReAct por prompt. Con tool calling nativo no hace falta una herramienta especial.' },
-        { text: 'Cuando la respuesta no trae tool_calls, o cuando se alcanza el límite de pasos.', correct: true, why: 'Una respuesta sin llamadas es la respuesta final. El límite es la otra salida, y el resultado tiene que decir que el turno no se completó.' },
+        { text: 'Cuando la respuesta no trae tool_calls.', correct: true, why: 'Una respuesta sin llamadas es la respuesta final. La otra salida es el límite de pasos, y entonces el resultado tiene que decir que el turno no se completó.' },
         { text: 'Cuando el modelo escribe «Respuesta final:» en el texto.', why: 'Parsear frases del texto es frágil y el modelo puede escribirla en mitad de un razonamiento.' },
         { text: 'Cuando finish_reason es "length".', why: '"length" significa que la respuesta se cortó por el límite de tokens de salida: es un error que hay que tratar, no un final correcto.' },
       ],
@@ -188,7 +189,7 @@ Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 
       options: [
         { text: 'Dejar que la excepción suba para que quede en el log.', why: 'El proceso se cae, el usuario no recibe nada y el modelo no tiene ocasión de corregirse.' },
         { text: 'Reintentar la misma llamada hasta que funcione.', why: 'Con los mismos argumentos fallará igual. Quien puede corregirlos es el modelo, si ve el error.' },
-        { text: 'Devolver el error como mensaje tool y dejar que el modelo lo corrija; mejor aún, haberlo detectado antes validando el esquema.', correct: true, why: 'Validar evita ejecutar con datos malos y da un mensaje claro. Capturar excepciones cubre lo que la validación no puede prever.' },
+        { text: 'Devolver el error al modelo en un mensaje tool y seguir.', correct: true, why: 'Así el modelo puede corregir la llamada en el paso siguiente. Mejor aún, valida el esquema antes de ejecutar: evita ejecutar con datos malos y da un mensaje más claro. Capturar excepciones cubre lo que la validación no puede prever.' },
         { text: 'Convertir el valor a número dentro del harness y seguir.', why: 'Adivinar qué quiso decir el modelo esconde errores. Si quieres aceptar formatos flexibles, hazlo de forma explícita dentro de la herramienta y documéntalo en su descripción.' },
       ],
     },
@@ -196,7 +197,7 @@ Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 
       question: 'Con un modelo con tool calling nativo, ¿qué haces con el prompt de ReAct (Thought, Action, Observation)?',
       options: [
         { text: 'Mantenerlo, porque mejora el razonamiento.', why: 'El modelo ya razona en sus tokens de pensamiento y emite acciones en tool_calls. El prompt de ReAct compite con el formato para el que se entrenó.' },
-        { text: 'Quitarlo: las acciones van en tool_calls, los resultados en mensajes tool y una respuesta sin llamadas es el final.', correct: true, why: 'Es la recomendación del libro, y la de los proveedores.' },
+        { text: 'Quitarlo y dejar que el modelo use su formato nativo.', correct: true, why: 'Es la recomendación del libro: el razonamiento va en los tokens de pensamiento, las acciones en tool_calls, los resultados en mensajes tool, y una respuesta sin llamadas es el final.' },
         { text: 'Mantenerlo, pero devolver las observaciones como mensajes user.', why: 'Mezclas dos protocolos. Con tool calling nativo, los resultados van en el rol tool.' },
       ],
     },

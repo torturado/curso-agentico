@@ -42,6 +42,13 @@
   --fail: #b3261e;
   --warn: #8a5a00;
 
+  /* Syntax colours for editable code, matching the github-light theme of the lesson's code blocks. */
+  --code-keyword: #d73a49;
+  --code-string: #032f62;
+  --code-constant: #005cc5;
+  --code-function: #6f42c1;
+  --code-comment: #6a737d;
+
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -85,6 +92,12 @@
     --fail: #ff8a80;
     --warn: #f0b450;
 
+    --code-keyword: #f47067;
+    --code-string: #96d0ff;
+    --code-constant: #6cb6ff;
+    --code-function: #dcbdfb;
+    --code-comment: #768390;
+
     color-scheme: dark;
   }
 }
@@ -107,6 +120,12 @@
   --ok: #5cc27a;
   --fail: #ff8a80;
   --warn: #f0b450;
+
+  --code-keyword: #f47067;
+  --code-string: #96d0ff;
+  --code-constant: #6cb6ff;
+  --code-function: #dcbdfb;
+  --code-comment: #768390;
 
   color-scheme: dark;
 }
@@ -182,6 +201,13 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* A fieldset defaults to min-inline-size: min-content and would refuse to shrink with its column. */
+  fieldset {
+    min-inline-size: 0;
+  }
+  body {
+    overflow-wrap: break-word;
   }
   html {
     @apply font-sans;

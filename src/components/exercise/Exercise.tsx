@@ -1,5 +1,7 @@
 import { javascript } from '@codemirror/lang-javascript'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
 import CodeMirror from '@uiw/react-codemirror'
 import { CircleCheck, CircleDashed, CircleX, Play, RotateCcw } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
@@ -32,7 +34,18 @@ const editorTheme = EditorView.theme({
   },
 })
 
-const extensions = [javascript(), EditorView.lineWrapping, editorTheme]
+// CodeMirror's default highlight style is tuned for a white background only.
+// These colours match the lesson's code blocks and follow the light or dark theme.
+const highlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.controlKeyword, tags.moduleKeyword], color: 'var(--code-keyword)' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--code-string)' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--code-constant)' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--code-comment)', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--code-function)' },
+  { tag: tags.invalid, color: 'var(--fail)' },
+])
+
+const extensions = [javascript(), EditorView.lineWrapping, editorTheme, syntaxHighlighting(highlightStyle)]
 
 type ExerciseProps = {
   /** Folder name under src/exercises. */
@@ -110,6 +123,7 @@ export function Exercise({ id, title, children }: ExerciseProps) {
           value={code}
           onChange={(value) => saveExerciseCode(id, value)}
           extensions={extensions}
+          theme="none"
           basicSetup={{ foldGutter: false, highlightActiveLine: true, autocompletion: false }}
           aria-label={`Editor de código: ${title}`}
         />
@@ -149,7 +163,7 @@ export function Exercise({ id, title, children }: ExerciseProps) {
         {results ? (
           <ol className="mt-3 flex flex-col gap-2">
             {results.map((result) => (
-              <li key={result.name} className="grid grid-cols-[1.25rem_1fr] gap-x-2 text-ui">
+              <li key={result.name} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 text-ui">
                 {result.status === 'passed' ? (
                   <CircleCheck aria-label="Pasa" className="mt-0.5 size-4 text-ok" />
                 ) : result.status === 'failed' ? (
@@ -178,6 +192,7 @@ export function Exercise({ id, title, children }: ExerciseProps) {
                 value={source.solution}
                 editable={false}
                 extensions={extensions}
+                theme="none"
                 basicSetup={{ foldGutter: false }}
               />
             </div>

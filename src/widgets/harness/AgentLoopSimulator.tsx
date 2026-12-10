@@ -238,7 +238,7 @@ export function AgentLoopSimulator() {
                 onCheckedChange={(value) => update(withToggle(settings, toggle.key, value))}
                 className="mt-0.5"
               />
-              <label htmlFor={id} className="cursor-pointer text-ui leading-snug">
+              <label htmlFor={id} className="min-w-0 cursor-pointer text-ui leading-snug">
                 {toggle.label}
                 <span className="block text-sm text-ink-muted">{toggle.detail}</span>
               </label>

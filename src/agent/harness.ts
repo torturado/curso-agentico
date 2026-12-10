@@ -1,4 +1,13 @@
-import { parseArguments, toObservation, validateArguments } from './tool-runtime'
+import {
+  describeError,
+  invalidArgumentsObservation,
+  malformedArgumentsObservation,
+  parseArguments,
+  toObservation,
+  toolErrorObservation,
+  unknownToolObservation,
+  validateArguments,
+} from './tool-runtime'
 import type { RegisteredTool } from './tool-runtime'
 import type {
   AssistantMessage,
@@ -67,7 +76,7 @@ export type HarnessEvent =
 export const RUNAWAY_CAP = 20
 
 /**
- * Mirrors the check OpenAI-compatible APIs run on every request: each assistant
+ * Mirrors the check the OpenAI and Anthropic APIs run on every request: each assistant
  * tool call must be answered by a tool message carrying its id before the
  * conversation continues. Returns the ids left unanswered.
  */
@@ -97,9 +106,10 @@ function executeTool(config: HarnessConfig, tools: Array<RegisteredTool>, call: 
   if (!tool) {
     return {
       kind: 'unknown-tool',
-      observation: `Error: la herramienta "${call.function.name}" no existe. Herramientas disponibles: ${tools
-        .map((candidate) => candidate.schema.function.name)
-        .join(', ')}.`,
+      observation: unknownToolObservation(
+        call.function.name,
+        tools.map((candidate) => candidate.schema.function.name),
+      ),
     }
   }
   const parsed = parseArguments(call)
@@ -107,7 +117,7 @@ function executeTool(config: HarnessConfig, tools: Array<RegisteredTool>, call: 
     return {
       kind: 'invalid',
       errors: [parsed.error],
-      observation: `Error: ${parsed.error}. Vuelve a llamar a la herramienta con JSON válido.`,
+      observation: malformedArgumentsObservation(parsed.error),
     }
   }
   if (config.validateArguments) {
@@ -116,21 +126,21 @@ function executeTool(config: HarnessConfig, tools: Array<RegisteredTool>, call: 
       return {
         kind: 'invalid',
         errors: validation.errors,
-        observation: `Error: argumentos no válidos para ${call.function.name}: ${validation.errors.join('; ')}. Corrige los argumentos y vuelve a llamar a la herramienta.`,
+        observation: invalidArgumentsObservation(call.function.name, validation.errors),
       }
     }
   }
   try {
     return { kind: 'ok', observation: toObservation(tool.run(parsed.args)) }
   } catch (error) {
-    const description = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+    const description = describeError(error)
     if (!config.catchToolErrors) {
       return { kind: 'uncaught-error', error: description }
     }
     return {
       kind: 'caught-error',
       error: description,
-      observation: `Error al ejecutar ${call.function.name}: ${description}`,
+      observation: toolErrorObservation(call.function.name, description),
     }
   }
 }

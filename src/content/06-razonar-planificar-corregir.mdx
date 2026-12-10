@@ -1,1 +1,343 @@
-Este módulo está en preparación.
+import { Aside } from '@/components/lesson/Aside'
+import { Figure, Objectives, Sources } from '@/components/lesson/Lesson'
+import { Predict } from '@/components/lesson/Predict'
+import { Quiz } from '@/components/lesson/Quiz'
+import { BestOfNVerifier } from '@/widgets/razonar-planificar-corregir/BestOfNVerifier'
+import { MajorityVoteLab } from '@/widgets/razonar-planificar-corregir/MajorityVoteLab'
+import { ReflectionStepper } from '@/widgets/razonar-planificar-corregir/ReflectionStepper'
+
+<Objectives
+  items={[
+    'Decidir si un paso de tu agente merece tokens de razonamiento o va mejor con el pensamiento apagado.',
+    'Predecir, a partir de cuánto acierta el modelo y de cómo reparte sus errores, si votar entre varias muestras mejora o empeora la respuesta.',
+    'Elegir el verificador de un best-of-N y explicar por qué tiene que fallar cerrado.',
+    'Elegir entre Self-Refine, Reflexion y CRITIC según el fallo que quieras corregir.',
+  ]}
+/>
+
+En el módulo 4 escribiste el bucle: el modelo propone, tu harness ejecuta y vuelve a preguntar. Este módulo trata de lo que pasa dentro de cada vuelta y entre una vuelta y otra: cuánto dejas pensar al modelo, cuántas respuestas le pides y cómo eliges una, cómo planifica antes de actuar y cómo aprovecha un intento fallido sin que cambien sus pesos.
+
+Todo es la misma decisión de ingeniería: gastar más cómputo en inferencia a cambio de mejores respuestas. A veces compensa y a veces es dinero tirado, y casi siempre puedes saber cuál de las dos antes de pagar.
+
+## Pensar cuesta tokens
+
+Un **modelo de razonamiento** genera tokens de pensamiento, una cadena de pasos intermedios, antes de escribir la respuesta. El libro lo compara con el sistema 2 de Kahneman: lento y deliberado, frente a la respuesta directa de un modelo sin razonamiento, rápida y más expuesta a sesgos. A gastar más tokens al contestar en vez de entrenar un modelo más grande se le llama escalar el **cómputo en inferencia** (*test-time compute*).
+
+<Aside kind="libro">
+  Para el libro, razonar es lo que permite a un agente planificar, decidir qué herramienta usar y reflexionar sobre lo que ha hecho; sin razonamiento, la reflexión es menos precisa. También avisa de que los tokens extra solo ayudan si aportan algo nuevo sobre el problema: el relleno no mejora nada.
+</Aside>
+
+<Predict
+  id="razonar-tokens-de-salida"
+  question="Pides a gpt-6.2-sol un JSON de 180 tokens con reasoning effort high. ¿Cuántos tokens de salida te cobran?"
+  options={[
+    '180: lo que no ves, no lo pagas.',
+    '180 más los tokens de razonamiento, cobrados al precio de salida.',
+    '180 más los tokens de razonamiento, cobrados al precio de entrada, que es más barato.',
+    '180, pero la respuesta tarda más porque el modelo piensa en paralelo.',
+  ]}
+  answer={1}
+>
+  El modelo genera los tokens de razonamiento uno a uno, igual que los visibles, así que cuestan y tardan como tokens de salida. La API de OpenAI los suma a `usage.output_tokens` y los desglosa en `usage.output_tokens_details.reasoning_tokens`. Si el modelo piensa 2400 tokens antes de tus 180, a 10 $ por millón de tokens de salida pagas 0,026 $ en vez de 0,0018 $: catorce veces más, y con la latencia de generar 2580 tokens.
+</Predict>
+
+Los tokens de razonamiento tampoco son gratis en la ventana de contexto: la ocupan como cualquier otro. Si fijas `max_output_tokens` y el razonamiento lo agota, la respuesta llega con `status: "incomplete"`, y puede pasar antes de que el modelo escriba una sola palabra visible: pagas la entrada y el razonamiento y no recibes nada. OpenAI recomienda reservar al menos 25.000 tokens para razonamiento y respuesta cuando empiezas a probar estos modelos.
+
+### Cuándo pagar por razonar
+
+Decide paso a paso, no por agente. Un mismo agente tiene pasos que se benefician de pensar y pasos donde pensar solo añade coste y espera.
+
+| Paso | Razonamiento |
+| --- | --- |
+| Planificar una tarea de varios pasos | Sí |
+| Elegir entre varias herramientas parecidas | Sí |
+| Revisar un resultado y decidir si repetir | Sí |
+| Dar formato JSON a una respuesta ya decidida | Apagado o al mínimo |
+| Traducir un texto | Apagado o al mínimo |
+| Clasificar un mensaje para mandarlo a una cola | Apagado o al mínimo |
+
+<Aside kind="libro">
+  El libro recomienda un modelo de razonamiento para planificar, elegir herramientas, trabajar en varios pasos y reflexionar, y apagar el pensamiento en pasos rutinarios como dar formato, traducir o enrutar. Cuenta que, en el entrenamiento de DeepSeek-R1, el modelo entrenado solo para razonar empeoró en traducción y redacción, y que por eso se le volvieron a dar datos sin razonamiento. Los interruptores que menciona son los de los modelos de su momento: `/think` y `/no_think` en Qwen3, y el token `<|think|>` en el turno de sistema de Gemma 4.
+</Aside>
+
+<Aside kind="actual" title="Dato con fecha: diciembre de 2026">
+  GPT-6.2 (`gpt-6.2-astra` y `gpt-6.2-sol`) acepta `reasoning: {"effort": ...}` con `low`, `medium`, `high`, `xhigh` y `max`, y rechaza `none`: con estos modelos no puedes apagar el razonamiento, solo bajarlo a `low`. Qwen3.8-27B piensa por defecto. Su plantilla de chat acepta `enable_thinking`; con `false`, la plantilla abre y cierra un bloque `<think>` vacío para que el modelo conteste directamente. También acepta `reasoning_effort` con `xhigh` (el valor por defecto), `medium` y `low`. Su ficha avisa de que, en tareas de agente de varios turnos, bajar el esfuerzo no siempre acorta la tarea: cada turno es más rápido, pero puede haber más fallos y reintentos.
+</Aside>
+
+### Controlar lo que cuesta pensar
+
+Además del interruptor, hay tres palancas para que el razonamiento no se coma el presupuesto:
+
+- **Presupuestos de pensamiento.** El trabajo s1 corta el pensamiento cuando llega a un límite, o lo alarga añadiendo «Wait» cuando el modelo intenta parar. Otros modelos se entrenan para respetar un presupuesto escrito en el prompt.
+- **Chain-of-Draft.** Pides que cada paso del razonamiento sea un borrador mínimo, de unas cinco palabras como mucho. Los autores obtienen una precisión parecida a la de una cadena de razonamiento completa con trazas mucho más cortas; a cambio, las trazas son más difíciles de leer.
+- **Medir antes de subir.** Comprueba en tus evaluaciones si pensar más sube el acierto antes de pagarlo en producción.
+
+## Cuando el modelo no razona solo
+
+Con un modelo sin razonamiento nativo, el razonamiento se saca con el prompt. Es la **cadena de razonamiento** (*chain of thought*, CoT). Puedes añadir «Piensa paso a paso» al final de la pregunta (*zero-shot*) o poner antes problemas parecidos con su respuesta: uno (*one-shot*) o varios (*few-shot*).
+
+<Predict
+  id="razonar-ejemplo-sin-razonamiento"
+  question="Con un modelo sin razonamiento nativo, añades al prompt un problema parecido con su respuesta. El ejemplo muestra solo la respuesta final, «3», sin las cuentas. ¿Qué esperas, comparado con el mismo ejemplo con las cuentas escritas?"
+  options={[
+    'Lo mismo: lo que cuenta es que el ejemplo traiga la respuesta correcta.',
+    'Peor: el modelo imita el formato y contesta sin razonar.',
+    'Mejor: una respuesta corta deja menos sitio a los errores.',
+  ]}
+  answer={1}
+>
+  El modelo imita lo que le enseñas, y lo que le enseñaste es contestar con un número a secas. Por eso el libro insiste en enseñar el razonamiento, no solo la respuesta. En la demostración del libro, con Gemma 3 12B y un problema de pingüinos que entran y salen del agua, el ejemplo con la respuesta a secas llevó a una respuesta incorrecta. El mismo ejemplo con las cuentas escritas, o el prompt con «Let's think step by step», llevó a la correcta. El precio: la respuesta pasó de 3 tokens a entre 70 y 112.
+</Predict>
+
+Así se ve el patrón con el ejemplo bien hecho. Fíjate en el delimitador `Respuesta:`: es lo que permite a tu código separar el razonamiento de la respuesta.
+
+```js
+const ejemplo =
+  'Vi 6 flamencos. 2 se fueron volando y 1 se ' +
+  'escondió. ¿Cuántos veo?'
+const resuelto =
+  'Empiezo con 6. Se van 2: 6 - 2 = 4. ' +
+  'Se esconde 1: 4 - 1 = 3. Respuesta: 3'
+
+const messages = [
+  { role: 'user', content: ejemplo },
+  { role: 'assistant', content: resuelto },  // no solo «3»
+  { role: 'user', content: tarea },
+]
+
+// Separa la respuesta; el delimitador puede faltar.
+const partes = salida.split('Respuesta:')
+const respuesta =
+  partes.length > 1 ? partes.at(-1).trim() : null
+```
+
+Con un modelo de razonamiento nativo no hace falta nada de esto: activa su modo de pensamiento con la plantilla o la API y lee el razonamiento en su campo propio, separado de `content`.
+
+## Muestrear varias veces y votar
+
+La segunda forma de gastar cómputo es pedir varias respuestas. **Self-consistency** (autoconsistencia) genera N respuestas con temperatura mayor que 0, extrae de cada una la respuesta final y se queda con la más repetida. No necesita verificador. Con temperatura 0 las N respuestas serían casi idénticas y votar no aportaría nada.
+
+<Predict
+  id="razonar-votar-por-debajo-de-la-mitad"
+  question="Un modelo acierta un problema el 40 % de las veces y, cuando falla, siempre da la misma respuesta incorrecta. Sacas 25 muestras y te quedas con la mayoría. ¿Qué pasa con la precisión?"
+  options={[
+    'Sube hacia el 100 %: más muestras, más fiabilidad.',
+    'Se queda en el 40 %: votar no cambia nada.',
+    'Baja hacia 0: la mayoría suele ser la respuesta incorrecta.',
+  ]}
+  answer={2}
+>
+  Si la respuesta incorrecta sale el 60 % de las veces, con 25 muestras lo normal es que gane la votación. La probabilidad de que la correcta saque 13 votos o más es del 15,4 %: votar ha bajado la precisión del 40 % al 15 %. Mueve p por encima y por debajo del 50 % en el laboratorio y mira hacia dónde va la curva.
+</Predict>
+
+<Figure caption="Empieza con «Siempre el mismo error» y mueve p alrededor del 50 %: la curva cambia de sentido. Después deja p en el 40 % y prueba «Errores repartidos» y «Un error dominante». La probabilidad se calcula de forma exacta en el navegador.">
+  <MajorityVoteLab />
+</Figure>
+
+Con una sola respuesta incorrecta, la cuenta es la distribución binomial: si cada muestra acierta con probabilidad p, la votación acierta cuando la correcta saca más de la mitad de los N votos. Para p mayor que 0,5 esa probabilidad sube hacia 1 al añadir muestras; para p menor que 0,5, baja hacia 0.
+
+Con varias respuestas incorrectas, la frontera no es el 50 %. Lo que cuenta es que la correcta salga más a menudo que **cada** incorrecta por separado. Un modelo que acierta el 40 % y reparte sus errores entre cuatro respuestas (15 % cada una) mejora mucho votando. El mismo modelo con un error dominante (54 %) empeora.
+
+<Aside kind="libro">
+  El libro presenta self-consistency como útil cuando la tarea está en el límite de lo que el modelo sabe hacer, y sin efecto cuando el modelo casi nunca acierta: elige la respuesta más frecuente, no la mejor. Si casi ninguna muestra es correcta, la solución es otro modelo, no más muestras.
+</Aside>
+
+Dos detalles prácticos. Las respuestas tienen que ser comparables después de normalizarlas: «6,90 €», «6.9» y «6,9 euros» son el mismo voto solo si tu código los convierte al mismo valor. Y el coste se multiplica por N.
+
+<Aside kind="propia">
+  Las N peticiones son independientes, así que puedes lanzarlas en paralelo: la latencia se queda cerca de la de una sola llamada, aunque pagues N.
+</Aside>
+
+## Best-of-N: tan bueno como su verificador
+
+**Best-of-N** genera N candidatos, puntúa cada uno con un **verificador** y devuelve el mejor. El verificador puede ser un programa (tests, un compilador, un validador de esquema) o un modelo que hace de juez. Cuando la salida se puede comprobar, como el código, esta técnica rescata respuestas que una sola muestra casi nunca daría: en el ejemplo del libro, de diez implementaciones de `roman_to_int` solo una pasaba todos los tests.
+
+<Predict
+  id="razonar-verificador-compila"
+  question="Generas 8 funciones; cada una es correcta con probabilidad 0,3. El verificador solo comprueba que el código compila, y el 90 % del código incorrecto compila. ¿Con qué probabilidad devuelves una función correcta?"
+  options={[
+    'Alrededor del 94 %: casi seguro que hay alguna correcta entre las 8.',
+    'Alrededor del 32 %: poco más que elegir una al azar.',
+    'Alrededor del 10 %: el verificador empeora el resultado.',
+  ]}
+  answer={1}
+>
+  Que haya una correcta entre las 8 (94 %) no significa que la elijas. El verificador aprueba todas las correctas y 9 de cada 10 incorrectas, así que, entre las aprobadas, solo un 32 % son correctas, y eliges una de ellas. Es el caso de partida del simulador: cambia el verificador a «12 tests» y mira cómo la línea se pega a la de arriba.
+</Predict>
+
+<Figure caption="Empieza con «Compila» y sube N: la probabilidad de devolver una correcta apenas se mueve. Cambia a «Juez LLM» y a «12 tests». Con los tests elegidos, apaga «falla cerrado». Los cálculos son exactos; las tasas de error de cada verificador son supuestos del ejemplo.">
+  <BestOfNVerifier />
+</Figure>
+
+El simulador enseña algo que no se ve a simple vista: con un verificador de aprobado o suspenso, la proporción de correctos entre los aprobados no depende de N. Más candidatos aumentan la probabilidad de que exista uno correcto, pero si el verificador no sabe distinguirlo, eliges casi a ciegas entre los aprobados.
+
+<Aside kind="libro">
+  El libro ordena los verificadores así: tests, después comprobar que compila y, por último, un LLM como juez. «Compila» es un buen primer filtro, pero no dice nada de si el código es correcto. Recomienda además puntuaciones graduadas (la fracción de tests que pasan) en vez de aprobado o suspenso, porque ordenan las soluciones parciales, y tests con entradas no válidas, no solo con el caso feliz.
+</Aside>
+
+### Fallar cerrado
+
+Un verificador que ejecuta código tiene que **fallar cerrado**: cualquier excepción, timeout o error de carga puntúa 0. Este es el patrón del verificador del libro, escrito en JavaScript:
+
+```js
+function verificar(codigo) {
+  try {
+    // Ejecuta el código generado siempre en un sandbox.
+    const convertir = cargarEnSandbox(codigo)
+    let pasados = 0
+    for (const [entrada, esperado] of TESTS) {
+      if (convertir(entrada) === esperado) pasados += 1
+    }
+    return pasados / TESTS.length  // graduada: de 0 a 1
+  } catch {
+    return 0                       // falla cerrado
+  }
+}
+```
+
+El fallo contrario es fácil de escribir sin darte cuenta: un `try` dentro del bucle de tests que se salta el test que lanza y divide entre los que han terminado. Un candidato que revienta con `""` o con `"ABC"` saca entonces la nota máxima. Es lo que hace el interruptor del simulador: apágalo con «12 tests» y la proporción de correctos entre los aprobados cae a algo peor que la del juez LLM.
+
+<Aside kind="propia">
+  Fallar cerrado también vale para la selección: si ningún candidato pasa, no devuelvas «el menos malo» como si fuera bueno. Devuelve que no hay solución verificada y deja que el harness decida: más muestras, otro modelo o una persona. Es la franja gris del simulador.
+</Aside>
+
+### Puntuar la respuesta o los pasos
+
+Un verificador que puntúa solo la respuesta final es un **ORM** (*outcome reward model*). Uno que puntúa cada paso del razonamiento es un **PRM** (*process reward model*): puede dar una nota baja a un paso con un error y una alta al siguiente, si lo corrige. El libro señala que a menudo se prefiere una mezcla de los dos. Una variante, el best-of-N ponderado, suma las puntuaciones de los candidatos que llegan a la misma respuesta, y así combina la votación con la verificación.
+
+## Planificar antes de actuar
+
+Un agente que actúa sin plan da pasos de más o en mal orden. Las tres reglas del libro son sencillas:
+
+1. **Primero el plan, como lista de comprobación.** Pide al modelo que escriba los pasos antes de ejecutar el primero.
+2. **Antes de actuar, reúne contexto.** Leer el código o los datos al principio evita trabajo repetido después.
+3. **Revisa el plan tras cada observación.** El plan es una hipótesis; lo que devuelven las herramientas la confirma o la corrige.
+
+Por ejemplo, para «añade los envíos a Canarias al cotizador», un agente podría empezar así y, tras leer el código, descubrir que ya existe un recargo por islas para Baleares que puede reutilizar:
+
+```text
+[x] Leer cómo calcula cotizar_envio las tarifas
+[x] Buscar dónde se definen las zonas de envío
+[ ] Añadir Canarias con el recargo de islas de Baleares
+    (paso revisado después de leer el código)
+[ ] Ejecutar los tests del cotizador
+[ ] Actualizar la descripción de la herramienta
+```
+
+<Aside kind="libro">
+  El libro cuenta que agentes de código como Cursor y Cline guardan su plan en ficheros Markdown y lo van revisando mientras trabajan. El bucle que ejecuta cada paso del plan es el ReAct que viste en el módulo 4.
+</Aside>
+
+Hay técnicas clásicas para descomponer problemas. Con los modelos de razonamiento actuales, un simple «haz un plan» suele bastar, pero conviene reconocerlas:
+
+| Técnica | Qué hace | Cuándo |
+| --- | --- | --- |
+| Tree of Thoughts | Explora varias ramas de pasos y elige con una búsqueda guiada por un evaluador | Cuando un plan lineal probablemente sale mal y puedes pagar muchas llamadas |
+| Least-to-Most | Divide en subpreguntas y resuelve cada una con las respuestas anteriores en el prompt | Subproblemas que dependen estrictamente de los anteriores |
+| Plan-and-Solve | Pide «primero haz un plan y después ejecútalo paso a paso»; una segunda llamada extrae la respuesta | Planificación barata y sin ejemplos |
+
+## Corregirse sin reentrenar
+
+Las tres técnicas de reflexión del libro son técnicas de prompt: no cambian los pesos del modelo, cambian lo que el modelo recibe. Se diferencian en una cosa: de dónde sale la señal de que algo está mal.
+
+<Figure caption="Recorre Reflexion paso a paso y mira la pestaña «Lo que recibe el modelo» en el intento 2. Después apaga la memoria episódica. Cambia a Self-Refine y a CRITIC: los dos parten del mismo borrador, que tiene un error. El modelo está guionizado, pero los tests se ejecutan de verdad en tu navegador.">
+  <ReflectionStepper />
+</Figure>
+
+**Self-Refine** usa un solo modelo en tres papeles: genera, critica su propia salida y la reescribe, hasta un criterio de parada explícito (un número de rondas o que la crítica diga que ya está bien). Sirve para pulir un resultado. No tiene ninguna señal externa: si el error es un dato que el modelo no puede comprobar, la crítica no lo ve, y el texto queda mejor escrito y igual de equivocado.
+
+**Reflexion** reparte el trabajo en tres papeles. El **Actor** intenta la tarea. El **Evaluator** dice si el intento salió bien, con tests o con la señal del entorno, y es lo que decide cuándo parar. **Self-Reflection** lee el intento y la evaluación y escribe una lección concreta. Las lecciones se guardan en una **memoria episódica** que sobrevive entre intentos, y cada intento nuevo las recibe en su prompt. Sin esa memoria, cada intento empieza de cero: es un reintento a secas.
+
+**CRITIC** critica una salida con ayuda de herramientas: búsqueda, cálculo, una API. Es la opción cuando el modelo no puede ver su propio error sin mirar fuera, como pasa con los datos.
+
+| Método | De dónde sale la señal | Úsalo para |
+| --- | --- | --- |
+| Self-Refine | Del propio modelo | Pulir una salida que ya es correcta en lo esencial |
+| Reflexion | De un Evaluator (tests, entorno), con lecciones en memoria episódica | Tareas que se pueden reintentar y tienen una comprobación de éxito |
+| CRITIC | De una herramienta externa | Errores que el modelo no puede detectar solo, como datos o cálculos |
+
+<Aside kind="aviso">
+  Reflexion es tan bueno como su Evaluator. Si el Evaluator da por buenos intentos incorrectos, el bucle se para antes de tiempo; si nunca da nada por bueno, gasta todos los intentos. Ponle siempre un límite de intentos, igual que el `max_steps` del módulo 4.
+</Aside>
+
+<Quiz
+  id="razonar-planificar-corregir"
+  questions={[
+    {
+      question: 'Un modelo acierta un cálculo el 35 % de las veces. Cuando falla, da respuestas muy distintas: ninguna respuesta incorrecta sale más del 10 % de las veces. ¿Mejora la precisión si votas entre 15 muestras?',
+      options: [
+        { text: 'No: votar solo ayuda si el modelo acierta más de la mitad de las veces.', why: 'Eso vale cuando solo hay una respuesta incorrecta. Con errores repartidos, lo que cuenta es que la correcta salga más que cada incorrecta por separado.' },
+        { text: 'Sí: la correcta es la respuesta más frecuente, aunque no llegue al 50 %.', correct: true, why: 'Con un 35 % frente a un 10 % como mucho para cada incorrecta, la correcta gana la votación la mayoría de las veces. Es la misma idea que el caso «Errores repartidos» del laboratorio, con otras cifras.' },
+        { text: 'No: si el modelo falla más de lo que acierta, votar nunca supera a una sola muestra.', why: 'Votar compara la correcta con cada incorrecta, no con todas las incorrectas juntas.' },
+        { text: 'Solo si muestreas con temperatura 0 para que las respuestas sean estables.', why: 'Con temperatura 0 las 15 muestras serían casi idénticas y votar no aportaría nada. Self-consistency necesita variedad.' },
+      ],
+    },
+    {
+      question: 'Usas best-of-N con un verificador que solo comprueba que el código compila, y casi todo el código incorrecto compila. Subes N de 8 a 64. ¿Qué pasa con la probabilidad de devolver una función correcta?',
+      options: [
+        { text: 'Sube casi al 100 %: con 64 candidatos es casi seguro que alguno es correcto.', why: 'Que haya uno correcto no significa que lo elijas. Si el verificador aprueba casi todo, eliges casi al azar entre los aprobados.' },
+        { text: 'Apenas cambia: la proporción de correctos entre los aprobados la fija el verificador, no N.', correct: true, why: 'Con un verificador de aprobado o suspenso, más candidatos solo cambian la probabilidad de que alguno apruebe, que ya era casi 1.' },
+        { text: 'Baja, porque hay más candidatos incorrectos entre los que elegir.', why: 'La proporción de incorrectos no cambia con N; solo hay más de todo.' },
+        { text: 'Depende de la temperatura, no del verificador.', why: 'La temperatura da variedad a los candidatos, pero quien elige es el verificador.' },
+      ],
+    },
+    {
+      question: 'Tu verificador ejecuta 12 tests sobre cada candidato. El candidato 7 lanza una excepción en el test con la entrada "". ¿Qué debe hacer el verificador?',
+      options: [
+        { text: 'Saltarse ese test y puntuar con los 11 restantes.', why: 'Así un candidato que revienta con entradas no válidas puede sacar la nota máxima. Es fallar abierto.' },
+        { text: 'Dar al candidato un 0.', correct: true, why: 'Falla cerrado: cualquier excepción puntúa 0, como en el verificador del libro. Un candidato que se rompe no debe poder ganar.' },
+        { text: 'Repetir la ejecución hasta que no lance.', why: 'Con la misma entrada fallará igual, y si no, el error sigue ahí: es un candidato inestable.' },
+        { text: 'Darle la puntuación media de los demás candidatos.', why: 'Inventa una nota que el candidato no ha ganado y puede colarlo por delante de otros que sí pasan.' },
+      ],
+    },
+    {
+      question: 'Tu agente responde a clientes sobre plazos de envío y a veces da el plazo de otra ciudad. Cada respuesta se escribe una vez; no hay intentos repetidos de la misma tarea. Cuando le pides que revise su respuesta, dice que está bien. ¿Qué añades?',
+      options: [
+        { text: 'Self-Refine con más rondas y un criterio de parada más estricto.', why: 'Sin una señal externa, más rondas o un criterio más estricto pulen el texto, pero no descubren un dato que el modelo no puede comprobar.' },
+        { text: 'CRITIC, con una revisión que consulta cotizar_envio.', correct: true, why: 'El error es un dato. Consultar cotizar_envio antes de dar la respuesta por buena le da a la crítica la fuente externa que necesita para verlo.' },
+        { text: 'Reflexion, con una lección por cada fallo.', why: 'Reflexion aprovecha intentos repetidos de una tarea con un Evaluator que dice si salió bien. Aquí cada respuesta se escribe una vez y el problema es que nada la comprueba.' },
+        { text: 'Subir el reasoning effort para que repase mejor su respuesta.', why: 'Pensar más no da acceso a un dato que el modelo no tiene.' },
+      ],
+    },
+    {
+      question: 'En Reflexion, el intento 1 falla 2 de 5 tests. ¿Qué recibe el Actor en el prompt del intento 2 desde la memoria episódica?',
+      options: [
+        { text: 'La lección de Self-Reflection.', correct: true, why: 'Self-Reflection lee el intento y su evaluación y escribe una lección concreta. Las lecciones se acumulan en la memoria episódica y cada intento nuevo las recibe. Es lo que ves en «Lo que recibe el modelo» del simulador.' },
+        { text: 'La trayectoria completa del intento 1.', why: 'La trayectoria la lee Self-Reflection. Lo que se guarda en la memoria episódica es la lección corta que escribe a partir de ella.' },
+        { text: 'Nada: el modelo ya ha aprendido del fallo.', why: 'Reflexion no cambia los pesos. Sin la lección en el prompt, el intento 2 no sabe nada del 1: apaga la memoria en el simulador y lo verás repetir el error.' },
+        { text: 'La puntuación del Evaluator: 3 de 5 tests.', why: 'La puntuación decide si hay que seguir intentando. Lo que la memoria episódica guarda es la lección verbal que Self-Reflection escribe a partir del intento y de esa evaluación.' },
+      ],
+    },
+    {
+      question: 'Un agente de soporte hace cuatro cosas con cada ticket. ¿En cuál apagarías el razonamiento o lo dejarías al mínimo?',
+      options: [
+        { text: 'Elegir qué herramienta usar entre doce parecidas.', why: 'Elegir herramienta es uno de los pasos donde el libro recomienda razonar.' },
+        { text: 'Convertir la respuesta ya decidida al JSON que espera el sistema de tickets.', correct: true, why: 'Es formato: no hay nada que decidir, y pensar solo añade tokens de salida y espera.' },
+        { text: 'Planificar cómo resolver una incidencia que afecta a tres pedidos.', why: 'Planificar varios pasos es justo donde pensar compensa.' },
+        { text: 'Revisar si la solución propuesta resuelve lo que pidió el cliente.', why: 'Es reflexión, y el libro señala que sin razonamiento la reflexión es menos precisa.' },
+      ],
+    },
+  ]}
+/>
+
+<Sources
+  items={[
+    { title: 'Chain-of-Thought Prompting Elicits Reasoning in Large Language Models', by: 'Wei y otros, 2022', url: 'https://arxiv.org/abs/2201.11903', note: 'Cadenas de razonamiento con ejemplos resueltos.' },
+    { title: 'Large Language Models are Zero-Shot Reasoners', by: 'Kojima y otros, 2022', url: 'https://arxiv.org/abs/2205.11916', note: '«Let’s think step by step» sin ejemplos.' },
+    { title: 'Self-Consistency Improves Chain of Thought Reasoning in Language Models', by: 'Wang y otros, 2022', url: 'https://arxiv.org/abs/2203.11171', note: 'Muestrear y votar.' },
+    { title: 'Let’s Verify Step by Step', by: 'Lightman y otros, 2023', url: 'https://arxiv.org/abs/2305.20050', note: 'Best-of-N con verificadores de resultado y de proceso.' },
+    { title: 'Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters', by: 'Snell y otros, 2024', url: 'https://arxiv.org/abs/2408.03314', note: 'Las dos familias de cómputo en inferencia.' },
+    { title: 's1: Simple test-time scaling', by: 'Muennighoff y otros, 2025', url: 'https://arxiv.org/abs/2501.19393', note: 'Cortar o alargar el pensamiento.' },
+    { title: 'Chain of Draft: Thinking Faster by Writing Less', by: 'Xu y otros, 2025', url: 'https://arxiv.org/abs/2502.18600' },
+    { title: 'Tree of Thoughts: Deliberate Problem Solving with Large Language Models', by: 'Yao y otros, 2023', url: 'https://arxiv.org/abs/2305.10601' },
+    { title: 'Least-to-Most Prompting Enables Complex Reasoning in Large Language Models', by: 'Zhou y otros, 2022', url: 'https://arxiv.org/abs/2205.10625' },
+    { title: 'Plan-and-Solve Prompting', by: 'Wang y otros, 2023', url: 'https://arxiv.org/abs/2305.04091' },
+    { title: 'Self-Refine: Iterative Refinement with Self-Feedback', by: 'Madaan y otros, 2023', url: 'https://arxiv.org/abs/2303.17651' },
+    { title: 'Reflexion: Language Agents with Verbal Reinforcement Learning', by: 'Shinn y otros, 2023', url: 'https://arxiv.org/abs/2303.11366' },
+    { title: 'CRITIC: Large Language Models Can Self-Correct with Tool-Interactive Critiquing', by: 'Gou y otros, 2023', url: 'https://arxiv.org/abs/2305.11738' },
+    { title: 'Reasoning models', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/reasoning', note: 'Tokens de razonamiento, facturación, reasoning.effort y respuestas incompletas.' },
+    { title: 'GPT-6.2 Sol', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', note: 'Precios y valores de reasoning effort.' },
+    { title: 'Qwen3.8-27B', by: 'Qwen, ficha del modelo', url: 'https://huggingface.co/Qwen/Qwen3.8-27B', note: 'enable_thinking y reasoning_effort.' },
+    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Capítulos 3 (razonamiento) y 6 (planificación y reflexión).' },
+  ]}
+/>
