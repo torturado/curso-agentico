@@ -28,7 +28,7 @@ export function SkillAnatomy() {
           </span>
         </h3>
         <p className="mt-0.5 text-sm text-ink-muted">
-          El agente solo ve name y description de cada Skill instalada. La descripción es lo que decide si la abre.
+          El modelo solo ve name y description de cada Skill instalada, y por la descripción decide si la activa.
         </p>
         <CodeLines
           body={{ kind: 'text', text: SKILL_FRONTMATTER }}
@@ -53,7 +53,8 @@ export function SkillAnatomy() {
         </p>
       </section>
       <p className="text-sm text-ink-muted">
-        Tokens contados con el tokenizador o200k_base; con el de otro modelo, la cifra cambia un poco.
+        Tokens contados con o200k_base, el tokenizador (el programa que parte el texto en tokens) de OpenAI para GPT-4o
+        y GPT-5. Con el de otro modelo, la cifra cambia un poco.
       </p>
     </div>
   )

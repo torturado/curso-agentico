@@ -89,15 +89,15 @@ const correctScenario: Scenario = {
     {
       from: 'cliente',
       to: 'servidor',
-      title: 'El cliente pregunta al servidor qué versiones y capacidades tiene',
-      note: 'server/discover es opcional para el cliente: podría llamar directamente a tools/list y tratar el error si la versión no encaja.',
+      title: 'El cliente pregunta al servidor qué versiones admite y qué ofrece',
+      note: 'server/discover es opcional. El cliente podría llamar directamente a tools/list y tratar el error si la versión no encaja. Como toda petición, lleva en _meta la versión del protocolo, el nombre y la versión del cliente y sus capacidades, que son las funciones opcionales del protocolo que admite (aquí, ninguna).',
       body: { kind: 'json', value: request(1, 'server/discover', {}) },
     },
     {
       from: 'servidor',
       to: 'cliente',
       title: 'El servidor responde con su identidad y lo que ofrece',
-      note: 'capabilities dice qué primitivas expone: aquí solo tools. instructions es una orientación en lenguaje natural que el host puede pasar al modelo.',
+      note: 'supportedVersions dice qué revisiones del protocolo admite, y capabilities, qué primitivas expone (aquí, solo tools). instructions es una orientación en lenguaje natural que el host puede pasar al modelo.',
       body: {
         kind: 'json',
         value: result(1, {
@@ -114,14 +114,14 @@ const correctScenario: Scenario = {
       from: 'cliente',
       to: 'servidor',
       title: 'El cliente pide la lista de herramientas',
-      note: 'Cada petición lleva en _meta la versión del protocolo, quién es el cliente y qué capacidades tiene. No hay sesión de protocolo: cada petición se entiende por sí sola.',
+      note: 'Lleva el mismo _meta que la petición anterior. Sin sesión de protocolo, cada petición tiene que entenderse por sí sola.',
       body: { kind: 'json', value: request(2, 'tools/list', {}) },
     },
     {
       from: 'servidor',
       to: 'cliente',
       title: 'El servidor describe sus herramientas',
-      note: 'La definición es la misma que en el módulo 3, con inputSchema en vez de parameters. ttlMs permite al cliente reutilizar la lista durante 5 minutos, y cacheScope "public" dice que no contiene datos de ningún usuario.',
+      note: 'La definición es la misma que en el módulo 3, con inputSchema en vez de parameters. ttlMs permite al cliente reutilizar la lista durante 5 minutos, y cacheScope con el valor public dice que no contiene datos de ningún usuario.',
       body: {
         kind: 'json',
         value: result(2, { tools: [mcpTool], ttlMs: 300_000, cacheScope: 'public' }),
@@ -132,14 +132,14 @@ const correctScenario: Scenario = {
       from: 'usuario',
       to: 'host',
       title: 'El usuario pregunta',
-      note: 'Hasta aquí, el modelo no ha intervenido: descubrir herramientas es trabajo del cliente.',
+      note: 'Descubrir herramientas es trabajo del cliente, y hasta aquí el modelo no ha intervenido.',
       body: { kind: 'message', message: { role: 'user', content: QUESTION } },
     },
     {
       from: 'host',
       to: 'modelo',
       title: 'El host convierte la lista en el parámetro tools del modelo',
-      note: 'inputSchema pasa a ser parameters, y la pregunta va en messages. El modelo recibe una herramienta como cualquier otra: no sabe que viene de un servidor MCP.',
+      note: 'inputSchema pasa a ser parameters, y la pregunta va en messages. El modelo recibe una herramienta como cualquier otra y no sabe que viene de un servidor MCP.',
       body: {
         kind: 'json',
         value: {
@@ -161,14 +161,14 @@ const correctScenario: Scenario = {
       from: 'modelo',
       to: 'host',
       title: 'El modelo pide una llamada',
-      note: 'Igual que en el módulo 3: el modelo escribe la llamada en su formato y el motor de inferencia la convierte en tool_calls. MCP no cambia nada de esto.',
+      note: 'Como en el módulo 3, el modelo escribe la llamada en su formato y el motor de inferencia la convierte en tool_calls. MCP no cambia nada de esto.',
       body: { kind: 'message', message: toolCall('call_v7Rk2Lp9', definition.name, QUOTE_ARGUMENTS) },
     },
     {
       from: 'cliente',
       to: 'servidor',
       title: 'El cliente traduce la llamada a tools/call',
-      note: 'arguments ya es un objeto: el host ha parseado y validado el texto JSON del modelo antes de enviarlo.',
+      note: 'El host ha parseado y validado el texto JSON del modelo antes de enviarlo, y arguments ya es un objeto.',
       body: {
         kind: 'json',
         value: request(3, 'tools/call', { name: definition.name, arguments: QUOTE_ARGUMENTS }),
@@ -179,7 +179,7 @@ const correctScenario: Scenario = {
       from: 'servidor',
       to: 'cliente',
       title: 'El servidor ejecuta la herramienta y devuelve el resultado',
-      note: 'content es una lista de bloques; aquí uno de texto. isError: false indica que la herramienta ha funcionado.',
+      note: 'content es una lista de bloques, aquí uno solo de texto. isError: false indica que la herramienta ha funcionado.',
       body: {
         kind: 'json',
         value: textResult(3, quoteObservation.ok, false),
@@ -197,7 +197,7 @@ const correctScenario: Scenario = {
       from: 'modelo',
       to: 'usuario',
       title: 'El modelo responde',
-      note: 'Es el mismo recorrido que el libro describe con un servidor de GitHub: el host hace de intermediario en cada paso.',
+      note: 'El host ha hecho de intermediario en cada paso, y el modelo no ha hablado nunca con el servidor.',
       body: {
         kind: 'message',
         message: {
@@ -223,7 +223,7 @@ const toolErrorScenario: Scenario = {
       from: 'usuario',
       to: 'host',
       title: 'El usuario pregunta, con el peso en gramos',
-      note: 'El cliente ya tiene la lista de herramientas en caché (ttlMs), así que no vuelve a pedirla.',
+      note: 'El cliente tiene la lista de herramientas en caché (ttlMs) y no vuelve a pedirla.',
       body: {
         kind: 'message',
         message: {
@@ -236,7 +236,7 @@ const toolErrorScenario: Scenario = {
       from: 'modelo',
       to: 'host',
       title: 'El modelo copia los gramos en un campo en kilogramos',
-      note: 'El esquema pide un número, y 2400 lo es: la validación del host no tiene nada que objetar.',
+      note: 'El esquema pide un número y 2400 lo es. La validación del host lo deja pasar.',
       body: { kind: 'message', message: toolCall('call_b3Nq8Wd1', definition.name, OVERWEIGHT) },
     },
     {
@@ -250,7 +250,7 @@ const toolErrorScenario: Scenario = {
       from: 'servidor',
       to: 'cliente',
       title: 'Error de ejecución: isError: true',
-      note: 'El protocolo ha funcionado; lo que falla es la petición de negocio. Por eso va dentro de result y no como error JSON-RPC: así llega al modelo, con lo que necesita para corregirse.',
+      note: 'El protocolo ha funcionado, y lo que falla es el dato, que con 2400 kg supera el máximo por paquete. El error va dentro de result, y no como error JSON-RPC, para que el modelo lo reciba y pueda corregirse.',
       body: {
         kind: 'json',
         value: textResult(4, OVERWEIGHT_TEXT, true),
@@ -261,7 +261,7 @@ const toolErrorScenario: Scenario = {
       from: 'host',
       to: 'modelo',
       title: 'El host pasa el error al modelo como resultado',
-      note: 'En Chat Completions no hay campo de error: lo dice el texto. Con la Messages API de Anthropic, el host añadiría is_error: true al tool_result.',
+      note: 'Chat Completions no tiene campo de error, y el fallo se explica en el texto. Con la Messages API de Anthropic, el host añadiría is_error: true al tool_result.',
       body: { kind: 'message', message: { role: 'tool', tool_call_id: 'call_b3Nq8Wd1', content: OVERWEIGHT_TEXT } },
     },
     {
@@ -275,7 +275,7 @@ const toolErrorScenario: Scenario = {
       from: 'cliente',
       to: 'servidor',
       title: 'Segundo tools/call',
-      note: 'Un id nuevo: cada petición JSON-RPC tiene el suyo.',
+      note: 'Cada petición JSON-RPC lleva su propio id.',
       body: { kind: 'json', value: request(5, 'tools/call', { name: definition.name, arguments: QUOTE_ARGUMENTS }) },
     },
     {
@@ -300,7 +300,7 @@ const toolErrorScenario: Scenario = {
       from: 'modelo',
       to: 'usuario',
       title: 'El modelo responde',
-      note: 'El usuario no ha visto el error: el agente lo ha resuelto solo.',
+      note: 'El agente ha resuelto el error solo, sin que el usuario lo vea.',
       body: {
         kind: 'message',
         message: {
@@ -334,7 +334,7 @@ const unknownToolScenario: Scenario = {
       from: 'modelo',
       to: 'host',
       title: 'El modelo llama a una herramienta que no existe',
-      note: 'Ha deducido el nombre de la pregunta. Un host que comprobara el nombre contra la lista lo pararía aquí, como en el módulo 3; este lo reenvía.',
+      note: 'Ha deducido el nombre de la pregunta. Un host que comparara el nombre con la lista lo pararía aquí, como en el módulo 3. Este lo reenvía.',
       body: { kind: 'message', message: toolCall('call_m2Fx7Qa5', UNKNOWN_TOOL, QUOTE_ARGUMENTS) },
     },
     {
@@ -348,7 +348,7 @@ const unknownToolScenario: Scenario = {
       from: 'servidor',
       to: 'cliente',
       title: 'Error de protocolo: -32602',
-      note: 'No hay result, sino error: la petición no tiene sentido para el servidor. Es un error JSON-RPC y lo recibe el cliente, no el modelo.',
+      note: 'La petición no tiene sentido para el servidor, que responde con error en lugar de result. Como es un error JSON-RPC, lo recibe el cliente, y el modelo no lo ve.',
       body: {
         kind: 'json',
         value: { jsonrpc: '2.0', id: 6, error: { code: -32_602, message: `Unknown tool: ${UNKNOWN_TOOL}` } },
@@ -424,7 +424,7 @@ const versionScenario: Scenario = {
       from: 'cliente',
       to: 'servidor',
       title: 'El cliente pide la lista declarando la revisión 2025-11-25',
-      note: 'Una configuración antigua: en 2025-11-25 la conexión empezaba con un handshake initialize. Este servidor solo implementa 2026-07-28.',
+      note: 'Es una configuración antigua. En 2025-11-25 la conexión empezaba con un handshake initialize, y este servidor solo implementa 2026-07-28.',
       body: {
         kind: 'json',
         value: request(1, 'tools/list', {}, '2025-11-25'),
@@ -454,7 +454,7 @@ const versionScenario: Scenario = {
       from: 'cliente',
       to: 'servidor',
       title: 'El cliente repite la petición con una versión de la lista',
-      note: 'Es lo que pide la especificación: elegir una versión de supported y reintentar, o avisar al usuario si no hay ninguna en común.',
+      note: 'La especificación pide elegir una versión de supported y reintentar, o avisar al usuario si no hay ninguna en común.',
       body: {
         kind: 'json',
         value: request(2, 'tools/list', {}),
@@ -465,7 +465,7 @@ const versionScenario: Scenario = {
       from: 'servidor',
       to: 'cliente',
       title: 'El servidor describe sus herramientas',
-      note: 'A partir de aquí todo sigue como en la llamada correcta. El modelo no se ha enterado de nada: los errores de protocolo son cosa del cliente.',
+      note: 'A partir de aquí todo sigue como en la llamada correcta. El error venía de una petición del propio cliente, que lo ha resuelto solo sin que el modelo se entere.',
       body: { kind: 'json', value: result(2, { tools: [mcpTool], ttlMs: 300_000, cacheScope: 'public' }) },
     },
   ],
