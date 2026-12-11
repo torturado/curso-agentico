@@ -41,7 +41,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="temario" className="border-t-2 border-ink pt-6 pb-20">
+      <section aria-labelledby="temario" className="border-t-2 border-ink pt-6 pb-12">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <h2 id="temario" className="type-heading text-h2">
             Temario
@@ -83,6 +83,26 @@ export function HomePage() {
             )
           })}
         </ol>
+      </section>
+
+      <section aria-labelledby="fuentes" className="border-t border-rule pt-6 pb-20">
+        <h2 id="fuentes" className="type-heading text-h3">
+          Fuentes
+        </h2>
+        <p className="mt-3 max-w-lesson text-ui leading-relaxed text-ink-muted">
+          Cada módulo termina con sus fuentes: los artículos originales, las especificaciones y la documentación de cada
+          proveedor, para que puedas comprobar cualquier dato. La selección de temas y varios criterios del curso siguen{' '}
+          <a
+            href="https://www.oreilly.com/library/view/an-illustrated-guide/9798341662681/"
+            target="_blank"
+            rel="noreferrer"
+            className="underline decoration-rule-strong underline-offset-4 hover:decoration-current"
+          >
+            <cite>An Illustrated Guide to AI Agents</cite>
+          </a>
+          , de Maarten Grootendorst y Jay Alammar (O’Reilly, 2026). Cuando una recomendación es suya, el módulo lo dice
+          y los cita.
+        </p>
       </section>
     </div>
   )

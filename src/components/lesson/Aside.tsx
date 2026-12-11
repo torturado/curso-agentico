@@ -3,10 +3,13 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 const kinds = {
-  /** A claim or recommendation from "An Illustrated Guide to AI Agents". */
-  libro: { icon: BookOpen, title: 'Lo que dice el libro', tone: 'text-wire-system' },
-  /** The course's own addition, not from the book. */
-  propia: { icon: Lightbulb, title: 'Nota propia, no del libro', tone: 'text-wire-assistant' },
+  /**
+   * A recommendation or criterion from Grootendorst and Alammar, "An Illustrated Guide to AI Agents"
+   * (O'Reilly, 2026). Modules that use it list the book in their sources.
+   */
+  libro: { icon: BookOpen, title: 'Según Grootendorst y Alammar (2026)', tone: 'text-wire-system' },
+  /** An opinion or recommendation of the course itself, not taken from a cited source. */
+  propia: { icon: Lightbulb, title: 'Nota del curso', tone: 'text-wire-assistant' },
   /** A fact that changes over time, checked against current documentation. */
   actual: { icon: CalendarClock, title: 'Dato con fecha', tone: 'text-wire-user' },
   /** A trap that breaks real agents. */
@@ -20,7 +23,7 @@ type AsideProps = {
   children: ReactNode
 }
 
-/** Marks where a claim comes from: the book, the course itself, dated documentation, or a warning. */
+/** Marks where a claim comes from: a cited book, the course itself, dated documentation, or a warning. */
 export function Aside({ kind, title, children }: AsideProps) {
   const { icon: Icon, title: defaultTitle, tone } = kinds[kind]
   return (

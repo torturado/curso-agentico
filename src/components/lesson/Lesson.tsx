@@ -52,13 +52,13 @@ export type SourceItem = {
   note?: string
 }
 
-/** Primary sources for the module: papers, specifications and documentation. */
+/** Sources for the module: papers, specifications, documentation and the books it cites. */
 export function Sources({ items }: { items: ReadonlyArray<SourceItem> }) {
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="mt-14 border-t border-rule pt-6">
       <h2 id={headingId} className="type-heading text-h3">
-        Fuentes primarias
+        Fuentes
       </h2>
       <ul className="mt-3 flex max-w-lesson flex-col gap-3">
         {items.map((item) => (
