@@ -74,7 +74,7 @@ export function MajorityVoteLab() {
         : {
             tone: 'text-warn',
             head: 'Votar no decide nada.',
-            text: `La correcta y la incorrecta más frecuente salen igual de a menudo (${formatPercent(p)}): más muestras no inclinan la votación hacia ninguna.`,
+            text: `La correcta y la incorrecta más frecuente salen igual de a menudo (${formatPercent(p)}). Más muestras no inclinan la votación hacia ninguna.`,
           }
 
   return (
@@ -171,7 +171,7 @@ export function MajorityVoteLab() {
           <span className="font-medium tabular-nums">{formatPercent(accuracy)}</span>.
         </p>
         <p className="text-sm text-ink-muted">
-          Cálculo exacto en el navegador: se enumeran todos los repartos posibles de los N votos. N es impar; si la
+          Cálculo exacto en el navegador: se enumeran todos los repartos posibles de los N votos. N es impar, y si la
           correcta empata en cabeza con otras, el empate se resuelve al azar.
         </p>
       </div>

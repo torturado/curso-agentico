@@ -29,7 +29,7 @@ const methods: Array<{ id: ReflectionMethod; label: string; detail: string }> = 
     id: 'critic',
     label: 'CRITIC',
     detail:
-      'El mismo borrador, pero la crítica puede usar herramientas: antes de dar la respuesta por buena, comprueba los datos con cotizar_envio.',
+      'El mismo borrador, pero la crítica puede usar herramientas y comprueba los datos con cotizar_envio antes de dar la respuesta por buena.',
   },
 ]
 
@@ -284,8 +284,8 @@ export function ReflectionStepper() {
           {lastRequest ? (
             <>
               <p className="mb-3 text-sm text-ink-muted">
-                Última petición: el {lastRequest.who}. Es todo lo que ve; no recuerda nada de llamadas anteriores que no
-                esté aquí.
+                Última petición: el {lastRequest.who}. Es todo lo que ve. De las llamadas anteriores solo recuerda lo
+                que esté aquí.
               </p>
               <PromptMessages messages={lastRequest.messages} />
             </>
