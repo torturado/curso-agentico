@@ -222,7 +222,7 @@ export default defineExercise<TrimHistory>({
       },
     },
     {
-      name: 'Sin mensaje system, el primer mensaje se recorta como cualquier otro',
+      name: 'Sin prompt de sistema, el primer mensaje se recorta como cualquier otro',
       run: (trimHistory) => {
         const messages: Array<Message> = [
           user('Mi número de cliente es C-1042.'),
@@ -240,7 +240,7 @@ export default defineExercise<TrimHistory>({
       },
     },
     {
-      name: 'Si no caben el system y el último mensaje del usuario, lanza un Error',
+      name: 'Si no caben el prompt de sistema y el último mensaje del usuario, lanza un Error',
       run: (trimHistory) => {
         const messages: Array<Message> = [
           system(),

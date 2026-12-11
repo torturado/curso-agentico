@@ -5,7 +5,7 @@
  *
  * @param {object[]} messages Conversación en formato Chat Completions:
  *   { role: 'system' | 'user' | 'assistant' | 'tool', content, tool_calls?, tool_call_id? }.
- * @param {number} maxTokens Tokens máximos de la entrada, system incluido.
+ * @param {number} maxTokens Tokens máximos de la entrada, prompt de sistema incluido.
  * @param {(message: object) => number} countTokens Tokens de un mensaje.
  * @returns {object[]} Los mensajes que se envían, en el mismo orden.
  */
