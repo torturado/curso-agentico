@@ -9,7 +9,7 @@ import { AgentLoopSimulator } from '@/widgets/harness/AgentLoopSimulator'
   items={[
     'Explicar qué hace el modelo y qué hace tu código en cada vuelta del bucle.',
     'Leer la trayectoria de un agente y reconocer cuál de cinco fallos del harness la ha producido.',
-    'Escribir un bucle que siempre termina, contesta cada llamada a herramienta y convierte cualquier fallo en un mensaje que el modelo puede leer.',
+    'Escribir un bucle que limita las llamadas al modelo y devuelve los resultados y errores de las herramientas.',
     'Elegir entre ReAct por prompt y la llamada nativa según el modelo que uses.',
   ]}
 />
@@ -55,7 +55,7 @@ return { status: 'max_steps', answer: null }
 
 Los números de los comentarios son las fases de la lista. `model.chat` envuelve la llamada a Chat Completions. El prompt de sistema va como primer mensaje de `history`, pero las definiciones de herramientas no están ahí. `model.chat` las añade en el parámetro `tools`. `runTool` busca la herramienta por su nombre, parsea y valida los argumentos, la ejecuta y devuelve siempre un texto, también cuando algo falla. En la fase 3, el bucle comprueba que `tool_calls` tenga elementos y no solo que el campo exista. Algún servidor envía `"tool_calls": []` en una respuesta final, como muestra este [informe de error de vLLM](https://github.com/vllm-project/vllm/issues/44104).
 
-El esqueleto tiene cinco **guardas**, comprobaciones que el harness hace siempre, diga lo que diga el modelo. La primera es el `for` con `maxSteps`, que asegura que el bucle termina. La segunda y la tercera están dentro de `runTool`, que valida los argumentos y convierte cualquier excepción en un texto para el modelo. La cuarta es el `push` del mensaje `tool`, que devuelve cada resultado con su id. La quinta conserva en `history` los mensajes de los turnos anteriores y añade el nuevo turno antes de llamar al modelo. En el simulador de más abajo puedes desactivar cada guarda.
+El esqueleto tiene cinco **guardas**, comprobaciones que el harness hace siempre, diga lo que diga el modelo. La primera es el `for` con `maxSteps`, que limita el número de llamadas al modelo. La segunda y la tercera están dentro de `runTool`, que valida los argumentos y convierte cualquier excepción en un texto para el modelo. La cuarta es el `push` del mensaje `tool`, que devuelve cada resultado con su id. La quinta conserva en `history` los mensajes de los turnos anteriores y añade el nuevo turno antes de llamar al modelo. En el simulador de más abajo puedes desactivar cada guarda.
 
 Junto al mensaje, Chat Completions devuelve un campo `finish_reason` con el motivo por el que el modelo dejó de generar. Vale `stop` si llegó a un final natural, `tool_calls` si pidió herramientas y `length` si agotó el máximo de tokens de salida fijado en la petición. Los tokens son los trozos de texto con los que trabaja el modelo. Una respuesta con `length` está cortada aunque no traiga `tool_calls`. Para caber en una pantalla, el esqueleto no mira `finish_reason` y tomaría esa respuesta cortada por la final. En producción, el harness tiene que tratarla como un error.
 
@@ -107,14 +107,14 @@ Los cinco primeros interruptores del simulador son las cinco guardas del esquele
   ]}
   answer={1}
 >
-  Una instrucción en el prompt de sistema y un error claro ayudan a que el modelo se rinda, pero los dos son información que el modelo puede ignorar. Reintentar dentro de la herramienta solo alarga cada paso. Si el servicio sigue caído, el modelo recibe el mismo error y puede volver a llamar. Que el bucle termine solo lo garantiza el harness, con un límite de pasos y, en producción, también de tokens y de tiempo. En el simulador, con el servicio caído y sin límite, el modelo guionizado insiste hasta que el simulador lo corta.
+  Una instrucción en el prompt de sistema y un error claro ayudan a que el modelo se rinda, pero los dos son información que el modelo puede ignorar. Reintentar dentro de la herramienta solo alarga cada paso. Si el servicio sigue caído, el modelo recibe el mismo error y puede volver a llamar. En el simulador, con el servicio caído y sin límite de pasos, el modelo guionizado insiste hasta que el simulador lo corta.
 </Predict>
 
 ### 1. Un límite de pasos
 
 El **límite de pasos** (`max_steps` en el código) es el número máximo de llamadas al modelo en un turno. Sin él, un modelo que insiste en una herramienta caída repite la llamada indefinidamente, y cada vuelta reenvía todo el historial. Esa repetición es la firma de un bucle sin límite. En la trayectoria aparece la misma llamada con los mismos argumentos, paso tras paso, y cada petición lleva más tokens que la anterior.
 
-El límite lo aplica tu código, y se cumple aunque el modelo quiera seguir. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`). Así quien llamó al agente sabe que no hay respuesta y no se queda esperando. TinyAgent, el agente de Grootendorst y Alammar (2026), se detiene a los diez pasos si no le dices otra cifra y devuelve un aviso de que no ha terminado.
+El límite lo aplica tu código, y se cumple aunque el modelo quiera seguir. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`). TinyAgent, el agente de Grootendorst y Alammar (2026), se detiene a los diez pasos si no le dices otra cifra y devuelve un aviso de que no ha terminado. Si una llamada al modelo o a una herramienta queda pendiente, el bucle se queda en el `await`. Para terminar dentro de un plazo, fija un tiempo máximo para el turno y limita cada espera al tiempo que quede. Cuando se agote, cancela la operación si lo admite.
 
 ### 2. Validar los argumentos
 
@@ -143,7 +143,7 @@ El modelo no tiene memoria entre peticiones y solo sabe lo que va en cada una. S
 Algunas APIs guardan el historial por ti. La Responses API de OpenAI organiza la respuesta en elementos y permite enlazarla con la anterior. El [módulo 3](#/modulo/llamadas-a-herramientas) la compara con Chat Completions. Puedes enviar `previous_response_id`, el id de la respuesta anterior, en lugar del historial, y la API recupera el resto de la conversación. El modelo sigue sin recordar nada, y todos los tokens anteriores de la cadena se facturan como entrada.
 
 <Aside kind="propia">
-  Reenviar todo cuesta tokens. El paso *n* envía otra vez todo lo de los pasos anteriores, y el total enviado crece más deprisa que el número de pasos. En la sesión completa del simulador, con el servicio de tarifas caído y el límite inicial de seis pasos por turno, se envían unos 3500 tokens. Si desactivas ese límite, cada turno alcanza las 20 llamadas en las que el simulador corta el bucle, y la sesión suma unos 26.600 tokens. La caché de prefijo, que verás en el [módulo 5](#/modulo/memoria-y-contexto), reduce el cálculo repetido. El proveedor reutiliza el cálculo del principio del prompt cuando coincide con el de una petición anterior. Solo aprovecha la parte que no ha cambiado. Los tokens se siguen enviando y contando, pero los que salen de la caché se procesan más deprisa y se cobran más baratos. Para sacarle partido, el historial tiene que crecer por el final, sin reescribir lo anterior. Cuando recortes o resumas el historial, también en el módulo 5, la caché valdrá solo hasta el primer mensaje que cambie.
+  Reenviar todo cuesta tokens. El paso *n* envía otra vez todo lo de los pasos anteriores, y el total enviado crece más deprisa que el número de pasos. Con el servicio de tarifas caído, el simulador se detiene en el primer turno. Envía unos 3500 tokens con el límite de seis pasos. Si lo desactivas, corta tras 20 llamadas y envía unos 26.600 tokens en ese mismo turno. La caché de prefijo, que verás en el [módulo 5](#/modulo/memoria-y-contexto), reduce el cálculo repetido. El proveedor reutiliza el cálculo del principio del prompt cuando coincide con el de una petición anterior. Solo aprovecha la parte que no ha cambiado. Los tokens se siguen enviando y contando, pero los que salen de la caché se procesan más deprisa y se cobran más baratos. Para sacarle partido, el historial tiene que crecer por el final, sin reescribir lo anterior. Cuando recortes o resumas el historial, también en el módulo 5, la caché valdrá solo hasta el primer mensaje que cambie.
 </Aside>
 
 ## De dónde viene el bucle: ReAct

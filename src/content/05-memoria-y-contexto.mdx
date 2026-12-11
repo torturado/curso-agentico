@@ -177,16 +177,16 @@ Las peticiones de un agente suelen repetir el prompt de sistema, las definicione
 
 <Predict
   id="memoria-hora-en-el-sistema"
-  question="Tu harness pone la hora actual, con segundos, en la primera línea del prompt. Cada petición tiene 30.000 tokens y, salvo la hora y el mensaje nuevo del final, es idéntica a la anterior. ¿Cuántos tokens se reutilizan de la caché?"
+  question="Tu harness pone una hora distinta en cada llamada, en la primera línea del prompt. Cada petición tiene 30.000 tokens y, salvo la hora y el mensaje nuevo del final, es idéntica a la anterior. ¿Cuántos tokens se reutilizan de la caché?"
   options={[
     'Casi todos: de 30.000 tokens, solo cambian unos pocos.',
     'Todos menos los de la primera línea, que es la única distinta.',
-    'Ninguno, porque lo distinto está en el primer token.',
+    'Ninguno: el cambio llega antes de que haya un prefijo aprovechable.',
     'Depende de cuántos mensajes lleve el historial en ese momento.',
   ]}
   answer={2}
 >
-  La caché guarda el cálculo de un prefijo: los primeros tokens, exactamente iguales y en el mismo orden. Desde el primer token distinto se recalcula todo lo que sigue. El resto puede coincidir con la llamada anterior; aun así, se vuelve a calcular. Una hora con segundos en la primera línea rompe la caché en cada llamada.
+  La caché guarda el cálculo de un prefijo: los primeros tokens, exactamente iguales y en el mismo orden. Desde el primer token distinto se recalcula todo lo que sigue. El resto puede coincidir con la llamada anterior y, aun así, se vuelve a calcular. Una hora distinta en la primera línea rompe la caché en cada llamada.
 </Predict>
 
 Al procesar un prompt, el modelo calcula para cada token unos valores intermedios que dependen de todos los tokens anteriores. Se llaman claves y valores (K y V), y para seguir este módulo no necesitas más detalle. Mientras genera una respuesta, el modelo los guarda en la **caché KV** para no recalcularlos en cada token nuevo. La **caché de prefijo** reutiliza ese cálculo entre peticiones. Si el comienzo de una petición es idéntico byte a byte al de una anterior, el proveedor recupera lo calculado y solo procesa lo nuevo. Los proveedores lo llaman *prompt caching*. Los tokens reutilizados se cobran con un descuento grande, y la respuesta empieza antes.
@@ -223,7 +223,7 @@ Lo que muestra el laboratorio:
 - **Dónde compactas importa.** Con el resumen en un mensaje aparte, la compactación rompe la caché una vez, a partir del resumen, y la parte estática sigue en verde. Con el resumen dentro del prompt de sistema, solo quedan iguales las herramientas, que no llegan al mínimo de 1024 tokens, y se recalcula todo.
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  GPT-6.2 Sol cuesta, por millón de tokens, 2 $ de entrada, 0,10 $ por lectura de caché, 2,50 $ por escritura con la vida por defecto de 30 minutos y 10 $ de salida. OpenAI solo guarda prefijos de al menos 1024 tokens. En el modo implícito que imita el laboratorio, OpenAI decide hasta dónde guarda. Fija un corte al final del último mensaje de usuario o del último resultado de herramienta. Todo lo anterior que no se haya podido leer de la caché se escribe en ella. En la Responses API, el prompt de sistema puede ir en el parámetro `instructions` o como primer mensaje de `input`, la lista de mensajes. Con GPT-6.2, `instructions` se coloca detrás de `input` y se cobra siempre sin descuento. Para reutilizarlo, coloca el prompt de sistema en un mensaje de rol `developer` al principio de `input`. En los modelos recientes de OpenAI, el rol `developer` sustituye a `system`. En la API de Anthropic, la escritura cuesta 1,25 veces la entrada con una caché de 5 minutos y 2 veces con una de una hora. La lectura cuesta 0,1 veces (0,05 en Claude Opus 5.5 y Sonnet 5.5). El prefijo mínimo de los modelos 5.5 es de 512 tokens. Con `cache_control` marcas dónde acaba lo que se guarda o dejas que lo decida la API.
+  GPT-6.2 Sol cuesta, por millón de tokens, 2 $ de entrada, 0,10 $ por lectura de caché, 2,50 $ por escritura con la vida por defecto de 30 minutos y 10 $ de salida. OpenAI solo guarda prefijos de al menos 1024 tokens. En modo implícito, el punto de corte cae al final del último mensaje elegible. Puede ser un mensaje de usuario, el último resultado de un grupo seguido de herramientas o el último mensaje del bloque inicial de rol `developer`. Hasta ese corte, los tokens se cobran a tarifa de lectura o de escritura de caché. Los que quedan fuera se cobran a tarifa normal de entrada. En la Responses API, el prompt de sistema puede ir en el parámetro `instructions` o como primer mensaje de `input`, la lista de mensajes. Con GPT-6.2, `instructions` se coloca detrás de `input` y se cobra siempre sin descuento. Para reutilizarlo, coloca el prompt de sistema en un mensaje de rol `developer` al principio de `input`. En los modelos recientes de OpenAI, el rol `developer` sustituye a `system`. En la API de Anthropic, la escritura cuesta 1,25 veces la entrada con una caché de 5 minutos y 2 veces con una de una hora. La lectura cuesta 0,1 veces (0,05 en Claude Opus 5.5 y Sonnet 5.5). El prefijo mínimo de los modelos 5.5 es de 512 tokens. Con `cache_control` marcas dónde acaba lo que se guarda o dejas que lo decida la API.
 </Aside>
 
 ## Memoria a largo plazo: recuperar lo que no cabe
@@ -336,12 +336,12 @@ Al recortar el historial, un corte entre una llamada a herramienta y su resultad
       ],
     },
     {
-      question: 'Con GPT-6.2 Sol (por millón de tokens: 2 $ de entrada, 0,10 $ leídos de la caché, 2,50 $ escritos en ella), cada llamada de tu agente envía 30.000 tokens y lee 29.500 de la caché. Alguien añade la hora con segundos al principio del prompt de sistema, que va lo primero. ¿Qué pasa con el coste de entrada de cada llamada?',
+      question: 'Con GPT-6.2 Sol (por millón de tokens: 2 $ de entrada, 0,10 $ leídos de la caché, 2,50 $ escritos en ella), cada llamada envía 30.000 tokens. Usa caché implícita con el punto de corte al final de la entrada, en un mensaje de usuario, y lee 29.500 tokens de la caché. Alguien pone una hora distinta al principio de cada petición y la longitud sigue siendo de 30.000 tokens. ¿Qué pasa con el coste de entrada?',
       options: [
-        { text: 'Pasa de 0,004 $ a 0,06 $, como si no hubiera caché.', why: 'Sin caché serían 30.000 × 2 / 1.000.000 = 0,06 $. Pero con GPT-6.2 Sol lo que no se lee de la caché se escribe en ella, a 2,50 $ por millón, y nunca se llega a leer.' },
+        { text: 'Pasa de 0,004 $ a 0,06 $, como si no hubiera caché.', why: 'Sin caché serían 30.000 × 2 / 1.000.000 = 0,06 $. Aquí el punto de corte abarca toda la entrada, y los 30.000 tokens se cobran a la tarifa de escritura.' },
         { text: 'Pasa de 0,004 $ a 0,075 $, más que sin caché.', correct: true, why: 'Antes: (29.500 × 0,10 + 500 × 2,50) / 1.000.000, unos 0,004 $. Ahora no se lee nada y los 30.000 tokens se escriben: 30.000 × 2,50 / 1.000.000, 0,075 $. Es más que sin caché (0,06 $), porque se paga la escritura y nunca se lee.' },
         { text: 'Sube a unos 0,01 $: la hora solo rompe el inicio.', why: 'Lo que va detrás de un cambio no se reutiliza aunque sea idéntico. El historial se recalcula entero.' },
-        { text: 'Baja: escribir el prefijo abarata la llamada siguiente.', why: 'La llamada siguiente tendrá otra hora en el primer token, así que tampoco leerá nada.' },
+        { text: 'Baja: escribir el prefijo abarata la llamada siguiente.', why: 'La hora volverá a cambiar al comienzo de la siguiente llamada, así que tampoco habrá lecturas de la caché.' },
       ],
     },
     {

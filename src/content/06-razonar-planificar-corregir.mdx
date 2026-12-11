@@ -155,7 +155,7 @@ Con un modelo de razonamiento nativo basta con activar su modo de pensamiento co
 
 ## Muestrear varias veces y votar
 
-La otra forma de gastar cómputo es pedir varias respuestas, N, al mismo prompt y quedarte con una. La **temperatura** es un parámetro de la petición que controla cuánto azar hay al elegir cada token. En la API de OpenAI va de 0 a 2, y cuanto más baja, más predecible es la salida. Para que las respuestas salgan distintas necesitas una temperatura mayor que 0. Con temperatura 0, las N saldrían casi idénticas y no habría nada que comparar.
+La otra forma de gastar cómputo es pedir varias respuestas, N, al mismo prompt y quedarte con una. La técnica necesita candidatos diversos. En los modelos que admiten el parámetro `temperature`, subir la **temperatura** da más peso a los tokens menos probables y puede aumentar la variedad. Con GPT-6.2 Sol se omite ese parámetro. Comprueba en las muestras si el muestreo que ofrece el modelo ya produce respuestas distintas.
 
 La técnica más sencilla es la **votación por mayoría**, que Wang y otros (2022) llamaron *self-consistency* (autoconsistencia). Generas N respuestas, extraes de cada una la respuesta final y te quedas con la más repetida, sin ningún verificador.
 
@@ -338,7 +338,7 @@ En la tabla, la columna «Úsalo para» sigue la recomendación de Grootendorst 
         { text: 'No: votar solo ayuda si el modelo acierta más de la mitad de las veces.', why: 'Eso vale cuando solo hay una respuesta incorrecta. Con errores repartidos, lo que cuenta es que la correcta salga más que cada incorrecta por separado.' },
         { text: 'Sí: la correcta es la respuesta más frecuente, aunque no llegue al 50 %.', correct: true, why: 'Con un 35 % frente a un 10 % como mucho para cada incorrecta, la correcta gana la votación la mayoría de las veces. Es la misma idea que el caso «Errores repartidos» del laboratorio, con otras cifras.' },
         { text: 'No: si el modelo falla más de lo que acierta, votar nunca supera a una sola muestra.', why: 'Votar compara la correcta con cada incorrecta, no con todas las incorrectas juntas.' },
-        { text: 'Solo si muestreas con temperatura 0 para que las respuestas sean estables.', why: 'Con temperatura 0 las 15 muestras serían casi idénticas y votar no aportaría nada. Self-consistency necesita variedad.' },
+        { text: 'Solo si fuerzas al modelo a elegir siempre la misma respuesta.', why: 'La autoconsistencia necesita variedad. Si las 15 muestras son iguales, votar devuelve la misma respuesta que una sola muestra.' },
       ],
     },
     {
@@ -347,7 +347,7 @@ En la tabla, la columna «Úsalo para» sigue la recomendación de Grootendorst 
         { text: 'Sube casi al 100 %: con 64 candidatos es casi seguro que alguno es correcto.', why: 'Que haya uno correcto no significa que lo elijas. Si el verificador aprueba casi todo, eliges casi al azar entre los aprobados.' },
         { text: 'Apenas cambia: el verificador fija qué parte de los aprobados es correcta.', correct: true, why: 'Con un verificador de aprobado o suspenso, más candidatos solo cambian la probabilidad de que alguno apruebe, que ya era casi 1.' },
         { text: 'Baja, porque hay más candidatos incorrectos entre los que elegir.', why: 'La proporción de incorrectos no cambia con N. Solo hay más candidatos de cada tipo.' },
-        { text: 'Depende de la temperatura, no del verificador.', why: 'La temperatura da variedad a los candidatos, pero quien elige es el verificador.' },
+        { text: 'Depende solo de cómo se muestreen los candidatos.', why: 'El muestreo influye en la variedad. La calidad del verificador determina cuánto ayuda generar más opciones.' },
       ],
     },
     {
@@ -397,7 +397,7 @@ En la tabla, la columna «Úsalo para» sigue la recomendación de Grootendorst 
     { title: 'Reasoning models', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/reasoning', note: 'Cómo se cobran y se cuentan los tokens de razonamiento, la ventana de contexto, las respuestas incompletas, los resúmenes y la reserva de 25.000 tokens.' },
     { title: 'Deployment checklist', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/deployment-checklist', note: 'Los esfuerzos que aceptan los modelos GPT-6.2 y qué esfuerzo usar según el tipo de trabajo.' },
     { title: 'GPT-6.2 Sol', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', note: 'Precios por millón de tokens de entrada y de salida; rechaza el esfuerzo none.' },
-    { title: 'Create a model response', by: 'OpenAI, referencia de la API', url: 'https://developers.openai.com/api/reference/resources/responses/methods/create', note: 'El parámetro temperature, de 0 a 2.' },
+    { title: 'Using GPT-6.2', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/latest-model', note: 'Qué parámetros de muestreo admite cada modelo de la familia GPT-6.2.' },
     { title: 'DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning', by: 'DeepSeek-AI (Guo y otros), 2025', url: 'https://arxiv.org/abs/2501.12948', note: 'R1-Zero, entrenado por refuerzo solo en razonamiento, y los datos sin razonamiento que se añadieron para DeepSeek-R1.' },
     { title: 'Qwen3.8-27B', by: 'Qwen (Alibaba), ficha del modelo', url: 'https://huggingface.co/Qwen/Qwen3.8-27B', note: 'Pensamiento activado por defecto, enable_thinking, reasoning_effort y el aviso sobre tareas de agente de varios turnos.' },
     { title: 'chat_template.jinja de Qwen3.8-27B', by: 'Qwen (Alibaba), plantilla de chat', url: 'https://huggingface.co/Qwen/Qwen3.8-27B/raw/main/chat_template.jinja', note: 'El bloque de pensamiento vacío que se escribe con enable_thinking en false y la instrucción que añade reasoning_effort.' },
@@ -411,7 +411,7 @@ En la tabla, la columna «Úsalo para» sigue la recomendación de Grootendorst 
     { title: 'Reasoning Outputs', by: 'vLLM, documentación', url: 'https://docs.vllm.ai/en/latest/features/reasoning_outputs.html', note: 'El campo reasoning, separado de content, al servir modelos de razonamiento con vLLM.' },
     { title: 'Self-Consistency Improves Chain of Thought Reasoning in Language Models', by: 'Wang y otros, 2022', url: 'https://arxiv.org/abs/2203.11171', note: 'Muestrear varias cadenas de razonamiento y quedarse con la respuesta más repetida.' },
     { title: 'Let’s Verify Step by Step', by: 'Lightman y otros, 2023', url: 'https://arxiv.org/abs/2305.20050', note: 'Verificadores de resultado (ORM) y de proceso (PRM), comparados con best-of-N en problemas de matemáticas.' },
-    { title: 'Plan Mode', by: 'Cursor, documentación', url: 'https://cursor.com/docs/agent/plan-mode', note: 'El agente investiga el código, pregunta y escribe un plan que puedes editar antes de ejecutarlo.' },
+    { title: 'Introducing Plan Mode', by: 'Cursor, 2025', url: 'https://cursor.com/blog/plan-mode', note: 'El agente investiga el código, pregunta y escribe un plan que puedes editar antes de ejecutarlo.' },
     { title: 'Deprecated Features', by: 'Cline, documentación', url: 'https://docs.cline.bot/resources/deprecations', note: 'Por qué Cline retiró su lista de tareas Focus Chain.' },
     { title: 'Tree of Thoughts: Deliberate Problem Solving with Large Language Models', by: 'Yao y otros, 2023', url: 'https://arxiv.org/abs/2305.10601', note: 'Explorar varias ramas de razonamiento, evaluarlas y volver atrás.' },
     { title: 'Least-to-Most Prompting Enables Complex Reasoning in Large Language Models', by: 'Zhou y otros, 2022', url: 'https://arxiv.org/abs/2205.10625', note: 'Dividir un problema en subpreguntas y resolverlas en orden con las respuestas anteriores.' },

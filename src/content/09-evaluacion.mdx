@@ -159,7 +159,7 @@ Grootendorst y Alammar (2026) proponen estas medidas contra los sesgos del juez.
 
 ## Fiabilidad: pass@k y pass^k
 
-El modelo elige cada token con algo de azar. Una ejecución por tarea no te dice si el agente acierta siempre o solo a veces. Ejecuta cada tarea *n* veces y cuenta los aciertos *c*. Cada ejecución es un **ensayo**. La petición necesita una temperatura mayor que 0, el parámetro que controla cuánto azar hay al elegir cada token ([módulo 6](#/modulo/razonar-planificar-corregir)). Con temperatura 0 los ensayos saldrían casi iguales y no verías la variación. Yao y otros (2024) separan dos preguntas al presentar τ-⁠bench. La **capacidad** es si el agente puede hacer la tarea alguna vez; la fiabilidad, si la hace siempre.
+Una ejecución por tarea no te dice si el agente acierta siempre o solo a veces. Ejecuta cada tarea *n* veces y cuenta los aciertos *c*. Cada ejecución es un **ensayo**. Repite con los mismos ajustes de modelo, muestreo y herramientas que usarás en producción. Así mides la fiabilidad de la configuración que vas a desplegar. Yao y otros (2024) separan dos preguntas al presentar τ-⁠bench. La **capacidad** es si el agente puede hacer la tarea alguna vez. La fiabilidad es si la hace siempre.
 
 <Predict
   id="evaluacion-agente-produccion"
@@ -196,7 +196,7 @@ El simulador recupera los dos agentes de la predicción, que aciertan 30 de 60 e
   <PassKLab />
 </Figure>
 
-Hacen falta muchos más ensayos que *k*. Con *n* = 2 y *k* = 2, la fórmula de pass@2 solo puede dar 0 o 1. Un agente que acertó uno de los dos ensayos tiene pass@2 = 1. La cifra da por seguro que acierta alguna vez con un solo acierto como prueba, y con más ensayos bajaría. Grootendorst y Alammar (2026) ponen como ejemplo que, con cien ensayos por tarea, ya puedes informar de *k* = 4, 8, 16 o 32. Chen y otros (2021) usaron 200 ensayos por tarea para informar de valores de *k* de hasta 100.
+Hacen falta muchos más ensayos que *k*. Si aciertas uno de dos ensayos, pass@2 = 1 porque el único par observado incluye el acierto. La cifra se basa en poca evidencia. Si un tercer ensayo también falla, ya hay un par de dos fallos entre los tres pares posibles y pass@2 baja a 2/3. Grootendorst y Alammar (2026) ponen como ejemplo que, con cien ensayos por tarea, ya puedes informar de *k* = 4, 8, 16 o 32. Chen y otros (2021) usaron 200 ensayos por tarea para informar de valores de *k* de hasta 100.
 
 SWE Atlas muestra lo que se pierde mirando una sola métrica. Incluye una categoría, Codebase QnA, en la que el agente responde preguntas que haría un programador que llega a un proyecto nuevo, explorando el código y ejecutándolo. Ahí, GPT-5.4 con Codex CLI y Claude Opus 4.7 con Claude Code empatan con un 40 % de pass@1 (40,8 % y 40,3 %). Pero GPT-5.4 es más fiable, con un pass^3 del 28 % frente al 23 % de Opus 4.7. Opus 4.7, en cambio, tiene el pass@3 más alto de las diez combinaciones de modelo y harness del artículo, un 60 % (Raghavendra y otros, 2026). Como SWE Atlas hace tres ensayos por tarea, esas cifras de *k* = 3 cuentan directamente en qué parte de las tareas acertó al menos uno de los tres ensayos, o los tres.
 

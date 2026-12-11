@@ -45,7 +45,7 @@ export const courseModules = [
     number: 4,
     slug: 'el-harness',
     title: 'El harness: el bucle que escribes tú',
-    outcome: 'Escribir un bucle de agente que siempre termina y nunca se cae por una herramienta.',
+    outcome: 'Escribir un bucle de agente con límite de pasos que devuelva los errores de las herramientas.',
     minutes: 55,
     exercises: ['bucle-del-agente'],
     load: () => import('@/content/04-el-harness.mdx'),

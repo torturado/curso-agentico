@@ -240,7 +240,7 @@ Estos cinco sistemas tienen artículo o informe público, y cada uno reparte el 
 
 ## A2A y MCP
 
-Hasta aquí, el orquestador de las pasarelas llamaba a sus subagentes como funciones de tu propio código. Cuando el otro agente vive en otra organización, con su propia infraestructura, ya no puedes envolverlo en una función tuya. Es el caso de la topología federada. Para ese caso existe A2A (Agent2Agent), el protocolo entre agentes que viste en el [módulo 7](#/modulo/mcp-y-skills). Cada agente publica una *agent card*, un JSON con lo que sabe hacer y cómo llamarlo. Con esas tarjetas, los agentes se descubren y trabajan juntos sin integraciones a medida.
+Hasta aquí, el orquestador de las pasarelas llamaba a sus subagentes como funciones de tu propio código. Cuando el otro agente vive en otra organización, con su propia infraestructura, ya no puedes envolverlo en una función tuya. Es el caso de la topología federada. Para ese caso existe A2A (Agent2Agent), el protocolo entre agentes que viste en el [módulo 7](#/modulo/mcp-y-skills). La *agent card* de cada agente describe qué sabe hacer y cómo llamarlo. Con esas tarjetas, los agentes se descubren y trabajan juntos sin integraciones a medida.
 
 En ese mismo módulo viste MCP (*Model Context Protocol*), el protocolo con el que un agente se conecta a servidores que le ofrecen herramientas y datos. Según la documentación de A2A, A2A conecta a los agentes entre sí y MCP conecta a cada agente con sus propias herramientas. Esa documentación recomienda usar los dos juntos. Un mismo agente puede recibir una tarea por A2A y cumplirla con herramientas que usa por MCP.
 
