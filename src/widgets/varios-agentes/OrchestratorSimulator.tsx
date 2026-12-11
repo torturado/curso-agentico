@@ -37,7 +37,7 @@ const architectureOptions: Array<Option<SimulationConfig['architecture']>> = [
 ]
 const handoffOptions: Array<Option<SimulationConfig['handoff']>> = [
   { value: 'transcript', label: 'Toda la conversación' },
-  { value: 'brief', label: 'Un brief enfocado' },
+  { value: 'brief', label: 'Un encargo enfocado' },
 ]
 const resultOptions: Array<Option<SimulationConfig['result']>> = [
   { value: 'transcript', label: 'Su transcripción entera' },
@@ -231,9 +231,9 @@ function Trajectory({
           <li key={index} className="flex flex-col gap-3">
             <Wire speaker="harness" label="harness ejecuta investigar_pasarela">
               <p className="text-ui text-ink-muted">
-                Lanza {step.calls.length} subagentes {schedule === 'parallel' ? 'a la vez' : 'uno detrás de otro'}. Cada
-                resultado vuelve como mensaje tool. Lo que hizo cada subagente dentro solo está en su propia
-                trayectoria.
+                Lanza {step.calls.length} subagentes {schedule === 'parallel' ? 'en paralelo' : 'uno detrás de otro'}.
+                Cada resultado vuelve al orquestador en un mensaje con el rol tool. Lo que hizo cada subagente dentro
+                solo está en su propia trayectoria.
               </p>
             </Wire>
             {step.calls.map((entry) => {
@@ -423,7 +423,8 @@ export function OrchestratorSimulator() {
       <div className="flex flex-col gap-4 border-b border-rule px-4 py-4 sm:px-5">
         <p className="text-sm text-ink-muted">
           La tarea: «Compara Alba, Brisa y Cierzo: comisión con tarjeta, si aceptan Bizum y en cuántos días nos abonan
-          el dinero». Las tres pasarelas, sus webs y sus precios son inventados para el curso.
+          el dinero». Llega al final de una conversación del día con otras consultas de la tienda, y esa conversación
+          también va en el historial. Las tres pasarelas, sus webs y sus precios son inventados para el curso.
         </p>
         <OptionGroup
           label="Arquitectura"
@@ -555,9 +556,10 @@ export function OrchestratorSimulator() {
       ) : null}
 
       <p className="border-t border-rule px-4 py-3 text-sm text-ink-muted sm:px-5">
-        Modelo guionizado. Tokens contados con o200k_base sobre el JSON de cada petición y de cada respuesta. Tiempo
-        simulado por llamada: 0,5 s, más 1 s por cada 5000 tokens enviados, más 1 s por cada 50 tokens generados;
-        buscar_web tarda {SEARCH_SECONDS} s y leer_pagina, {READ_SECONDS} s.
+        Respuestas escritas de antemano, sin un modelo real detrás. Tokens contados con o200k_base, el tokenizador de
+        OpenAI para GPT-4o, sobre el JSON de cada petición y de cada respuesta. Tiempo simulado por llamada: 0,5 s, más
+        1 s por cada 5000 tokens enviados, más 1 s por cada 50 tokens generados; buscar_web tarda {SEARCH_SECONDS} s y
+        leer_pagina, {READ_SECONDS} s.
       </p>
     </div>
   )
