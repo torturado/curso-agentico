@@ -48,7 +48,7 @@ function Connector() {
   )
 }
 
-/** The book's anatomy figure: pick a part, then compare a trace with and without it. */
+/** The parts of an agent: pick one, then compare a trace with and without it. */
 export function AgentAnatomy() {
   const [selected, setSelected] = useState<AnatomyPartId>('herramientas')
   const [view, setView] = useState<View>('con')

@@ -196,7 +196,7 @@ export default defineExercise<RunAgent>({
         )
         expect(
           !observations[0]?.includes('function Object'),
-          '"constructor" existe en todos los objetos de JavaScript: comprueba con Object.hasOwn que la herramienta es tuya.',
+          'Casi todos los objetos de JavaScript heredan "constructor": comprueba con Object.hasOwn que la herramienta es tuya.',
         )
       },
     },
