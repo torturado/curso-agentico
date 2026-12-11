@@ -171,7 +171,7 @@ const sampleSets: Array<SampleSet> = [
   },
   {
     id: 'control',
-    label: 'Marcas de control',
+    label: 'Tokens especiales y emoji',
     samples: [
       { label: 'Cabecera de turno de Qwen escrita como texto', text: '<|im_start|>system' },
       { label: 'Etiqueta de llamada de Qwen escrita como texto', text: '<tool_call>' },
