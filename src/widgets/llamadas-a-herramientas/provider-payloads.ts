@@ -48,7 +48,7 @@ function chatCompletions(result: ResultKind): ProviderPayload {
   return {
     id: 'chat-completions',
     label: 'Chat Completions',
-    summary: `POST /v1/chat/completions con ${QWEN_MODEL} en vLLM. El mismo formato sirven llama.cpp, Ollama en /v1 y Qwen Cloud.`,
+    summary: `POST /v1/chat/completions con ${QWEN_MODEL} en vLLM. El mismo formato lo sirven llama.cpp, Ollama (en su ruta /v1) y Qwen Cloud.`,
     link: 'tool_calls[].id en la respuesta y tool_call_id en el resultado.',
     sections: [
       {
@@ -69,7 +69,8 @@ function chatCompletions(result: ResultKind): ProviderPayload {
       },
       {
         title: 'Respuesta del modelo (campos que lee el harness)',
-        caption: 'arguments es texto JSON, no un objeto: hay que parsearlo. finish_reason vale "tool_calls".',
+        caption:
+          'arguments llega como texto JSON. Hay que parsearlo para tener un objeto. finish_reason vale "tool_calls". El modelo se ha parado para pedir herramientas y todavía no ha terminado.',
         body: {
           kind: 'json',
           value: {
@@ -82,7 +83,8 @@ function chatCompletions(result: ResultKind): ProviderPayload {
       },
       {
         title: 'Lo que añades a messages antes de volver a llamar',
-        caption: 'El mensaje del asistente tal cual y, detrás, un mensaje tool por cada llamada.',
+        caption:
+          'La API no recuerda la petición anterior. Vuelves a enviar el historial entero: el mensaje del asistente tal cual y, detrás, un mensaje tool por cada llamada, con su id.',
         body: {
           kind: 'json',
           value: [assistant, { role: 'tool', tool_call_id: CHAT_CALL_ID, content: quoteObservation[result] }],
@@ -105,12 +107,12 @@ function responses(result: ResultKind): ProviderPayload {
     id: 'responses',
     label: 'Responses API',
     summary: 'POST /v1/responses con gpt-6.2-sol. Con los modelos GPT-6.2, llamar a herramientas exige esta API.',
-    link: 'call_id, igual en function_call y en function_call_output. El id fc_… es otra cosa: identifica el elemento.',
+    link: 'call_id, igual en function_call y en function_call_output. El id fc_… solo identifica el elemento.',
     sections: [
       {
         title: 'Petición',
         caption:
-          'La definición va sin envoltorio function. Con strict: true, el modelo se ciñe al esquema, que debe tener additionalProperties: false y todos los campos en required. El prompt de sistema va en un mensaje developer al principio de input: con los modelos GPT-6.2, el parámetro instructions se coloca detrás de input y nunca sale de la caché.',
+          'La definición va sin envoltorio function. Con strict: true, el modelo se ciñe al esquema, que debe tener additionalProperties: false y todos los campos en required. El prompt de sistema va en un mensaje developer al principio de input. OpenAI lo pide ahí para aprovechar la caché de prefijo. Con los modelos GPT-6.2, el parámetro instructions se coloca detrás de input.',
         body: {
           kind: 'json',
           value: {
@@ -127,13 +129,13 @@ function responses(result: ResultKind): ProviderPayload {
       {
         title: 'Respuesta del modelo (output)',
         caption:
-          'La llamada es un elemento de output. Con modelos de razonamiento como este, output trae también elementos de razonamiento, que la guía de OpenAI pide devolver junto al resultado.',
+          'La llamada es un elemento de output. Con modelos de razonamiento como este, output trae también elementos de razonamiento (el ejemplo los omite), que la guía de OpenAI pide devolver junto al resultado.',
         body: { kind: 'json', value: { output: [call] } },
         highlight: { kind: 'contains', text: RESPONSES_CALL_ID },
       },
       {
         title: 'input de la siguiente petición',
-        caption: 'Los elementos de output, y detrás un function_call_output. No hay rol tool.',
+        caption: 'El input anterior, los elementos de output y, detrás, un function_call_output. No hay rol tool.',
         body: {
           kind: 'json',
           value: [
@@ -308,7 +310,7 @@ function qwen(result: ResultKind): ProviderPayload {
     label: 'Qwen3.8 en crudo',
     summary:
       'El texto que procesa Qwen3.8-27B por debajo de la pestaña Chat Completions, servido con vllm serve Qwen/Qwen3.8-27B --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3.',
-    link: 'En el texto no hay ids: cada tool_response responde a la tool_call de la misma posición.',
+    link: 'En el texto no hay ids. Cada tool_response responde a la tool_call de la misma posición.',
     sections: [
       {
         title: 'Lo que recibe el modelo',

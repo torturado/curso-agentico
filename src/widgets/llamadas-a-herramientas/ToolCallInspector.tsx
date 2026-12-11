@@ -138,13 +138,13 @@ export function ToolCallInspector() {
             />
           </div>
           <div>
-            <p className="text-ui">La tool call completa</p>
+            <p className="text-ui">La llamada completa</p>
             {apiCall ? (
               <CodeLines body={{ kind: 'json', value: apiCall }} className="mt-1" />
             ) : (
               <p className="mt-1 text-ui text-warn">
-                Un motor que entrega arguments como objeto ya lo ha decodificado, así que el texto tiene que ser un
-                objeto JSON válido. Apaga el interruptor para ver cómo se trata como texto.
+                Un motor que entrega arguments como objeto ya lo ha decodificado. El texto tiene que ser un objeto JSON
+                válido. Apaga el interruptor para ver cómo se trata como texto.
               </p>
             )}
           </div>
@@ -185,7 +185,7 @@ export function ToolCallInspector() {
               </div>
             </>
           ) : (
-            <p className="text-ui text-ink-muted">Sin una tool call posible no hay nada que ejecutar.</p>
+            <p className="text-ui text-ink-muted">Sin una llamada posible no hay nada que ejecutar.</p>
           )}
         </section>
       </div>

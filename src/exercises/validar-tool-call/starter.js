@@ -1,8 +1,8 @@
 /**
- * Ejecuta una tool call del modelo y devuelve el mensaje tool que el harness
- * añadirá al historial. Esta primera versión funciona en el caso feliz, pero
- * lanza excepciones y deja pasar llamadas que no debería. Los tests te dirán
- * cuáles.
+ * Ejecuta una llamada a herramienta escrita por el modelo y devuelve el mensaje
+ * tool que el harness añadirá al historial. Esta primera versión funciona cuando
+ * todo va bien, pero lanza excepciones y deja pasar llamadas que no debería. Los
+ * tests te dirán cuáles.
  *
  * @param {{ id: string, type: 'function', function: { name: string, arguments: string } }} call
  *   La llamada tal como llega de la API: arguments es texto JSON.
