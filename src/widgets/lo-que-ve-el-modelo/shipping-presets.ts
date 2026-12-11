@@ -34,7 +34,7 @@ export const presets: Array<Preset> = [
   {
     id: 'conversacion',
     label: 'Conversación',
-    hint: 'Dos preguntas del cliente y una respuesta anterior. Fíjate en el bloque <think> vacío que la plantilla añade a la respuesta antigua.',
+    hint: 'Dos preguntas del cliente y una respuesta anterior. Busca el bloque <think> vacío que la plantilla añade a la respuesta antigua.',
     messages: [
       { role: 'system', content: session.system },
       { role: 'user', content: '¿Cuánto tarda un envío a Valencia?' },

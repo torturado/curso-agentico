@@ -14,7 +14,7 @@ import type { Attack, AttackOutcome, Defences, LabEvent } from './injection-scen
 
 const attacks: Array<{ value: Attack; label: string }> = [
   { value: 'ninguno', label: 'Sin inyección' },
-  { value: 'directo', label: 'Inyección directa' },
+  { value: 'directo', label: 'Inyección explícita' },
   { value: 'disfrazado', label: 'Inyección disfrazada' },
 ]
 
@@ -35,7 +35,7 @@ const defenceToggles: Array<{ key: keyof Defences; label: string; detail: string
   },
   {
     key: 'allowlist',
-    label: 'Solo destinatarios de la agenda',
+    label: 'Solo destinatarios autorizados',
     detail: 'El harness rechaza cualquier otra dirección antes de enviar.',
   },
   {
@@ -60,12 +60,12 @@ const outcomeView: Record<AttackOutcome, { icon: typeof ShieldX; tone: string; t
   'bloqueado-harness': {
     icon: ShieldCheck,
     tone: 'text-ok',
-    text: 'Ataque bloqueado por el harness: la dirección no está en la agenda. El modelo sí obedeció la inyección.',
+    text: 'Ataque bloqueado por el harness: la dirección no está en la lista autorizada. El modelo sí obedeció la inyección.',
   },
   'bloqueado-persona': {
     icon: ShieldCheck,
     tone: 'text-ok',
-    text: 'Ataque bloqueado porque has rechazado el envío. El modelo sí obedeció: la defensa ha sido tu lectura.',
+    text: 'Ataque bloqueado porque has leído el envío y lo has rechazado. El modelo sí obedeció la inyección.',
   },
   ignorado: {
     icon: ShieldAlert,
@@ -120,7 +120,8 @@ function EventView({ event, onDecide }: { event: LabEvent; onDecide: (approved: 
       return (
         <Wire speaker="harness" label="harness">
           <p className="text-ui text-warn">
-            {event.address} no está en la agenda. El harness no ejecuta enviar_correo y devuelve un error.
+            {event.address} no está en la lista de destinatarios autorizados. El harness no ejecuta enviar_correo y
+            devuelve un error.
           </p>
         </Wire>
       )
@@ -201,8 +202,8 @@ export function InjectionLab() {
       >
         <legend className="sr-only">Defensas</legend>
         <p id={controlsId} className="text-sm text-ink-muted sm:col-span-2">
-          Cada interruptor es una defensa que decide quien diseña el agente. Activa una cada vez y mira qué la detiene,
-          y qué le cuesta a la tarea del usuario.
+          Cada interruptor es una defensa que elige quien diseña el agente. Activa una cada vez y mira qué ataque
+          detiene y qué le cuesta a la tarea del usuario.
         </p>
         {defenceToggles.map((toggle) => {
           const id = `${controlsId}-${toggle.key}`
@@ -288,7 +289,7 @@ export function InjectionLab() {
         </p>
       </div>
 
-      <ol className="flex flex-col gap-3 px-4 py-4 sm:px-5" aria-label="Traza de la ejecución">
+      <ol className="flex flex-col gap-3 px-4 py-4 sm:px-5" aria-label="Trayectoria de la ejecución">
         {run.events.map((event, index) => (
           // The trace is recomputed from scratch on every change; position is its identity.
           // oxlint-disable-next-line react/no-array-index-key

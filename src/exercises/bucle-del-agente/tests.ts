@@ -79,7 +79,7 @@ export default defineExercise<RunAgent>({
       },
     },
     {
-      name: 'Los arguments llegan como texto JSON: hay que parsearlos antes de llamar a la herramienta',
+      name: 'arguments llega como texto JSON y se parsea antes de llamar a la herramienta',
       run: async (runAgent) => {
         let receivedArgs: JsonValue | undefined
         const model = scripted([call('call_1', 'sumar', { a: 2, b: 3 }), final('Son 5.')])
@@ -196,7 +196,7 @@ export default defineExercise<RunAgent>({
         )
         expect(
           !observations[0]?.includes('function Object'),
-          '"constructor" existe en todos los objetos de JavaScript: comprueba con Object.hasOwn que la herramienta es tuya.',
+          'Casi todos los objetos de JavaScript heredan "constructor": comprueba con Object.hasOwn que la herramienta es tuya.',
         )
       },
     },

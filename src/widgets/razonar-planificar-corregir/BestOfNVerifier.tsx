@@ -136,11 +136,11 @@ export function BestOfNVerifier() {
             htmlFor={`${baseId}-fail-closed`}
             className={cn('text-ui leading-snug', runsTests ? 'cursor-pointer' : 'text-ink-muted')}
           >
-            Si un test lanza una excepción, el candidato puntúa 0 (falla cerrado)
+            Si el código lanza una excepción en un test, el candidato puntúa 0 (falla cerrado)
             <span className="block text-sm text-ink-muted">
               {runsTests
-                ? `Apagado, el verificador se salta los tests que lanzan y puntúa con los demás. El ${formatPercent(CRASH_ONLY_SHARE, 0)} de los candidatos incorrectos solo falla así, con entradas no válidas.`
-                : 'Solo cambia algo con los tests: es el único verificador que ejecuta el código.'}
+                ? `Apagado, el verificador se salta los tests en los que el código lanza una excepción y puntúa con los demás. El ${formatPercent(CRASH_ONLY_SHARE, 0)} de los candidatos incorrectos solo falla así, con entradas no válidas.`
+                : 'Solo afecta a los tests, el único verificador que ejecuta el código.'}
             </span>
           </label>
         </div>
@@ -188,7 +188,7 @@ export function BestOfNVerifier() {
 
       <p className="border-t border-rule px-4 py-3 text-sm text-ink-muted sm:px-5">
         Cálculo exacto: los candidatos son independientes y, entre los aprobados, se elige uno al azar. Las tasas de
-        acierto de cada verificador son supuestos de este ejemplo; las de tu verificador se miden con candidatos cuya
+        acierto de cada verificador son supuestos de este ejemplo. Las de tu verificador se miden con candidatos cuya
         corrección ya conoces.
       </p>
     </div>

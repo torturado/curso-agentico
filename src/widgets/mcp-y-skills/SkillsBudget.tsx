@@ -3,7 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { formatCount } from '@/lib/tokens'
 
-/** The book's approximations: metadata per installed Skill, and the upper bound for one body. */
+/** The Agent Skills specification's approximations: metadata per installed Skill, and the recommended upper bound for one body. */
 const METADATA_TOKENS = 100
 const BODY_TOKENS = 5000
 
@@ -87,8 +87,8 @@ export function SkillsBudget() {
           ))}
         </dl>
         <p className="text-sm text-ink-muted" aria-live="polite">
-          {formula}. Son las cifras aproximadas del libro: unos 100 tokens de metadatos por Skill y un cuerpo de menos
-          de 5000, que aquí se cuenta entero.
+          {formula}. Son las cifras aproximadas de la especificación de Agent Skills: unos 100 tokens de metadatos por
+          Skill y un cuerpo de menos de 5000, que aquí se cuenta con el máximo.
         </p>
       </div>
     </div>

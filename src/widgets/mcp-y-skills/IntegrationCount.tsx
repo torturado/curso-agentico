@@ -175,7 +175,7 @@ export function IntegrationCount() {
             <dt className="text-sm text-ink-muted">Si cambia la API de un servicio, hay que tocar</dt>
             <dd className="text-ui">
               {mode === 'mcp'
-                ? '1 servidor, que mantiene quien ofrece el servicio.'
+                ? '1 servidor, que mantiene quien lo publica (a menudo, la empresa del servicio).'
                 : `${formatCount(hosts)} ${hosts === 1 ? 'integración' : 'integraciones'}, una en cada aplicación.`}
             </dd>
           </div>

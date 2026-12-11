@@ -217,7 +217,7 @@ export function PrefixCacheLab() {
             <Switch id={`${baseId}-time`} checked={timeInSystem} onCheckedChange={setTimeInSystem} className="mt-0.5" />
             <label htmlFor={`${baseId}-time`} className="min-w-0 cursor-pointer text-ui leading-snug">
               Hora actual al principio del prompt de sistema
-              <span className="block text-sm text-ink-muted">Con segundos, así que cambia en cada llamada.</span>
+              <span className="block text-sm text-ink-muted">Los segundos hacen que cambie en cada llamada.</span>
             </label>
           </div>
           <div className="flex items-start gap-3">

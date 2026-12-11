@@ -41,7 +41,7 @@ const harnessToggles: Array<ToggleDefinition> = [
   {
     key: 'catchToolErrors',
     label: 'Capturar excepciones de las herramientas',
-    detail: 'y devolverlas como observación.',
+    detail: 'y devolver el error al modelo como resultado.',
   },
   {
     key: 'appendToolResults',
@@ -75,11 +75,11 @@ function withToggle(settings: Settings, key: ToggleDefinition['key'], value: boo
 const statusText: Record<RunStatus, { text: string; tone: string }> = {
   completed: { text: 'Turno completado', tone: 'text-ok' },
   max_steps: {
-    text: `Se alcanzó max_steps (${MAX_STEPS}). El harness termina y devuelve «no completado»: nadie se queda esperando.`,
+    text: `Se alcanzó max_steps (${MAX_STEPS}). El harness termina y devuelve «no completado», y quien llamó al agente no se queda esperando.`,
     tone: 'text-warn',
   },
   runaway: {
-    text: `${RUNAWAY_CAP} llamadas al modelo y sigue. Sin max_steps, nada detiene el bucle: el simulador lo corta aquí, pero tu harness seguiría gastando tokens.`,
+    text: `${RUNAWAY_CAP} llamadas al modelo y sigue. Sin max_steps nada detiene el bucle. El simulador lo corta aquí, pero tu harness seguiría gastando tokens.`,
     tone: 'text-fail',
   },
   crashed: {
@@ -104,7 +104,9 @@ function EventRow({ event, tokens }: { event: HarnessEvent; tokens: number | nul
         <div className="flex flex-col gap-2">
           {event.resetHistory ? (
             <Wire speaker="harness" label="harness">
-              <p className="text-ui text-warn">Empieza un historial nuevo: solo el prompt de sistema y este mensaje.</p>
+              <p className="text-ui text-warn">
+                Empieza un historial nuevo, con solo el prompt de sistema y este mensaje.
+              </p>
             </Wire>
           ) : null}
           <MessageView message={event.message} />
@@ -158,7 +160,7 @@ function EventRow({ event, tokens }: { event: HarnessEvent; tokens: number | nul
           ? 'Argumentos rechazados antes de ejecutar.'
           : outcome.kind === 'unknown-tool'
             ? 'La herramienta no existe.'
-            : `La herramienta lanzó ${outcome.error}; el harness lo captura.`
+            : `La herramienta lanza ${outcome.error} y el harness lo captura.`
       return (
         <Wire speaker="harness" label={`harness ejecuta ${name}`}>
           <p className="text-ui text-warn">{headline}</p>
@@ -170,7 +172,7 @@ function EventRow({ event, tokens }: { event: HarnessEvent; tokens: number | nul
     case 'discard':
       return (
         <Wire speaker="harness" label="harness">
-          <p className="text-ui text-warn">El resultado de {event.call.id} se descarta: no se añade al historial.</p>
+          <p className="text-ui text-warn">Descarta el resultado de {event.call.id} sin añadirlo al historial.</p>
         </Wire>
       )
     case 'turn-end': {
@@ -220,7 +222,8 @@ export function AgentLoopSimulator() {
       >
         <legend className="sr-only">Decisiones del harness</legend>
         <p id={controlsId} className="text-sm text-ink-muted sm:col-span-2">
-          Cada interruptor es una decisión de quien escribe el harness. Apaga uno y recorre la traza para ver qué rompe.
+          Los cinco primeros interruptores son decisiones de quien escribe el harness. El último simula un fallo del
+          servicio de tarifas. Cambia uno y recorre la traza para ver qué se rompe.
         </p>
         {[...harnessToggles, environmentToggle].map((toggle) => {
           const id = `${controlsId}-${toggle.key}`
@@ -281,8 +284,7 @@ export function AgentLoopSimulator() {
           {lastRequest ? (
             <>
               <p className="mb-3 text-sm text-ink-muted">
-                El modelo no ve nada más que esto, más las definiciones de las herramientas. Lo que no esté aquí, no
-                existe para él.
+                Esto es todo lo que ve el modelo en esta petición, junto con las definiciones de las herramientas.
               </p>
               <Trace messages={lastRequest.messages} />
             </>
@@ -296,7 +298,7 @@ export function AgentLoopSimulator() {
         <Button
           variant="outline"
           size="icon"
-          aria-label="Paso anterior"
+          aria-label="Evento anterior"
           onClick={() => setCursor((value) => Math.max(1, value - 1))}
           disabled={cursor <= 1}
         >

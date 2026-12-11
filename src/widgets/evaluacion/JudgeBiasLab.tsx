@@ -110,7 +110,8 @@ export function JudgeBiasLab() {
           <label htmlFor={switchId} className="min-w-0 cursor-pointer text-ui leading-snug">
             Juzgar en los dos órdenes
             <span className="block text-sm text-ink-muted">
-              Una victoria solo cuenta si se repite al intercambiar el orden; si no, es un empate.
+              Una victoria solo cuenta si se repite al intercambiar el orden. Si no se repite, es un empate. La tabla
+              añade lo que eligieron las personas en cada pregunta.
             </span>
           </label>
         </div>
@@ -181,8 +182,8 @@ export function JudgeBiasLab() {
         </div>
         <div aria-live="polite" className="mt-3 flex flex-col gap-1 border-t border-rule-strong pt-3 text-ui">
           <p>
-            Con v1 primero, v2 gana {count(forward, 'v2')} de {total}. Con v2 primero, v2 gana {count(backward, 'v2')}{' '}
-            de {total}. Mismo juez, mismas respuestas.
+            Con el mismo juez y las mismas respuestas, v2 gana {count(forward, 'v2')} de {total} con v1 primero y{' '}
+            {count(backward, 'v2')} de {total} con v2 primero.
           </p>
           {aggregate ? (
             <>

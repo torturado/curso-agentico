@@ -45,7 +45,7 @@ export const anatomyParts: Array<AnatomyPart> = [
   {
     id: 'usuario',
     label: 'Usuario',
-    does: 'Empieza la interacción con una petición y, en un buen diseño, autoriza y revisa lo que el agente hace. Para el libro forma parte del entorno.',
+    does: 'Empieza la interacción con una petición y, en un buen diseño, autoriza y revisa lo que el agente hace. Grootendorst y Alammar (2026) lo cuentan como parte del entorno.',
     symptom:
       'Nadie autoriza ni revisa. Ante una simple pregunta, el agente puede ejecutar una acción con coste que el usuario no pidió.',
     withoutLabel: 'Sin aprobación del usuario',
@@ -66,9 +66,9 @@ export const anatomyParts: Array<AnatomyPart> = [
   {
     id: 'llm',
     label: 'LLM que razona',
-    does: 'Es el programa del agente: lee todo lo que recibe, decide el siguiente paso y redacta la respuesta. Solo produce tokens, sean un mensaje o una llamada a herramienta.',
+    does: 'Es el programa del agente. Lee todo lo que recibe, decide el siguiente paso y redacta la respuesta. Lo único que produce son tokens, ya formen un mensaje o una llamada a herramienta.',
     symptom:
-      'Con un modelo que no razona, o demasiado pequeño para la tarea, elige mal el siguiente paso: aquí cotiza sin buscar antes el pedido e inventa el origen y el peso. La respuesta parece correcta y no lo es.',
+      'Con un modelo que no razona, o demasiado pequeño para la tarea, el agente elige mal el siguiente paso. Aquí cotiza sin buscar antes el pedido, inventa el origen y el peso, y da un precio que parece correcto y no lo es.',
     withoutLabel: 'Con un modelo que no razona',
     module: { number: 2, slug: 'lo-que-ve-el-modelo', title: 'Lo que ve el modelo' },
     withPart: [
@@ -87,8 +87,9 @@ export const anatomyParts: Array<AnatomyPart> = [
   {
     id: 'memoria',
     label: 'Memoria',
-    does: 'Guarda lo que el agente necesita recordar y decide qué vuelve a entrar en el prompt. El LLM no guarda nada entre llamadas: la forma más simple de memoria es reenviar la conversación.',
-    symptom: 'Cada llamada empieza de cero. La segunda pregunta llega sin el pedido, y el agente vuelve a preguntar.',
+    does: 'Guarda lo que el agente necesita recordar y decide qué vuelve a entrar en el prompt. El LLM no guarda nada entre llamadas. La forma más simple de memoria es reenviarle el historial completo.',
+    symptom:
+      'Cada llamada al modelo empieza de cero. La segunda pregunta llega sin el pedido, y el agente vuelve a preguntar.',
     withoutLabel: 'Sin memoria',
     module: { number: 5, slug: 'memoria-y-contexto', title: 'Memoria y contexto' },
     withPart: [
@@ -105,9 +106,9 @@ export const anatomyParts: Array<AnatomyPart> = [
   {
     id: 'herramientas',
     label: 'Herramientas',
-    does: 'Son los actuadores: la única forma que tiene el agente de leer datos reales y de cambiar algo fuera del texto. El modelo solo escribe la intención; tu código ejecuta.',
+    does: 'Son los actuadores, la única forma que tiene el agente de leer datos reales y de cambiar algo fuera del texto. El modelo solo escribe la petición, y tu código la ejecuta.',
     symptom:
-      'Solo puede escribir texto. Sin datos reales, contesta con lo que le parece probable, con la misma seguridad que si lo supiera.',
+      'El modelo solo puede escribir texto. Sin datos reales, contesta con lo que le parece probable, con la misma seguridad que si lo supiera.',
     withoutLabel: 'Sin herramientas',
     module: { number: 3, slug: 'llamadas-a-herramientas', title: 'Llamadas a herramientas' },
     withPart: [
@@ -126,7 +127,7 @@ export const anatomyParts: Array<AnatomyPart> = [
     label: 'Planificación y reflexión',
     does: 'Parte la tarea en pasos, vuelve al plan después de cada uno y lo corrige cuando lo que observa no encaja.',
     symptom:
-      'En tareas de varios pasos pierde el hilo: deja subtareas sin hacer o insiste en un camino que no funciona. Aquí se olvida de Bilbao y de comparar.',
+      'En tareas de varios pasos pierde el hilo, deja subtareas sin hacer o insiste en un camino que no funciona. Aquí se olvida de Bilbao y de comparar.',
     withoutLabel: 'Sin plan',
     module: { number: 6, slug: 'razonar-planificar-corregir', title: 'Razonar, planificar y corregirse' },
     withPart: [
@@ -157,9 +158,9 @@ export const anatomyParts: Array<AnatomyPart> = [
   {
     id: 'entorno',
     label: 'Entorno',
-    does: 'Es el mundo sobre el que actúan las herramientas: la base de datos de pedidos, el servicio de tarifas o, en un agente de código, el repositorio y su terminal. Lo que devuelve es lo único que el agente percibe de él.',
+    does: 'Es el mundo sobre el que actúan las herramientas, como la base de datos de pedidos, el servicio de tarifas o, en un agente de código, el repositorio y su terminal. Lo que devuelve es lo único que el agente percibe de él.',
     symptom:
-      'El agente trabaja a ciegas: no puede comprobar si su acción funcionó y la da por buena. Aquí, sin poder ejecutar los tests, propone un cambio y espera que funcione.',
+      'El agente no puede comprobar si su acción funcionó y la da por buena. Aquí, sin poder ejecutar los tests, propone un cambio y confía en que el test pase.',
     withoutLabel: 'Sin acceso al entorno',
     module: { number: 10, slug: 'seguridad-y-agentes-de-codigo', title: 'Seguridad y agentes de código' },
     withPart: [

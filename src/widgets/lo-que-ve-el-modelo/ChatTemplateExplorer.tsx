@@ -256,7 +256,7 @@ export function ChatTemplateExplorer() {
                 ))}
                 <li className="flex items-center gap-1.5">
                   <span className="rounded-sm bg-ink px-1 font-mono text-xs text-paper">{'<|im_end|>'}</span>
-                  <span>token de control: un solo token en Qwen3.8</span>
+                  <span>token especial: un solo token en Qwen3.8</span>
                 </li>
               </ul>
               <section
@@ -293,7 +293,7 @@ export function ChatTemplateExplorer() {
                     Partes del prompt: pulsa una para resaltarla
                   </p>
                   <p className="text-sm text-ink-muted tabular-nums">
-                    {controlCount} {controlCount === 1 ? 'token de control' : 'tokens de control'}
+                    {controlCount} {controlCount === 1 ? 'token especial' : 'tokens especiales'}
                   </p>
                 </div>
                 <ToggleGroup
@@ -327,8 +327,8 @@ export function ChatTemplateExplorer() {
                   })}
                 </ToggleGroup>
                 <p className="mt-3 max-w-lesson text-sm text-ink-muted">
-                  Recuento aproximado: o200k_base para el texto y un token por cada token de control. El tokenizador de
-                  Qwen es otro y da cifras algo distintas. Cada parte incluye sus marcas de turno.
+                  Recuento aproximado: o200k_base para el texto y un token por cada token especial. El tokenizador de
+                  Qwen es otro y da otras cifras. Cada parte incluye sus tokens de inicio y fin de turno.
                 </p>
               </div>
             </>
@@ -337,8 +337,8 @@ export function ChatTemplateExplorer() {
 
         <TabsContent value="peticion" className="px-4 py-4 sm:px-5">
           <p className="mb-3 max-w-lesson text-sm text-ink-muted">
-            El cuerpo de la petición a <code className="font-mono">/v1/chat/completions</code> de un servidor compatible
-            con OpenAI, como vLLM. El servidor aplica la plantilla a esto y el modelo lee el resultado.
+            El cuerpo de la petición a <code className="font-mono">/v1/chat/completions</code> de un motor de inferencia
+            compatible con OpenAI, como vLLM. El motor aplica la plantilla a este JSON y el modelo lee el resultado.
           </p>
           <JsonView value={request} className="rounded-md border border-rule bg-paper px-3 py-2.5" />
         </TabsContent>

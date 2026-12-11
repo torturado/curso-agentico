@@ -1,5 +1,5 @@
 /**
- * Bucle de agente mínimo. Esta primera versión funciona en el caso feliz,
+ * Bucle de agente mínimo. Esta primera versión funciona cuando todo sale bien,
  * pero tiene varios fallos típicos de harness. Los tests te dirán cuáles.
  *
  * @param {object} options

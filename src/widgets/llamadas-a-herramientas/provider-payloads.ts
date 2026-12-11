@@ -39,16 +39,20 @@ const RESPONSES_ITEM_ID = 'fc_68c0a1f2e9b4'
 const RESPONSES_CALL_ID = 'call_Qm7Lx2Rv9TaB'
 const ANTHROPIC_CALL_ID = 'toolu_01Ve9LqFz3HcN8w2KtX7mRbd'
 
+const QWEN_REASONING =
+  'El cliente quiere saber cuánto cuesta enviar 2,4 kg de Zaragoza a Valencia. cotizar_envio pide origen, destino y peso_kg en kilogramos.'
+const QWEN_ASSISTANT: JsonObject = {
+  role: 'assistant',
+  content: null,
+  reasoning: QWEN_REASONING,
+  tool_calls: [{ id: CHAT_CALL_ID, type: 'function', function: { name: definition.name, arguments: argumentsText } }],
+}
+
 function chatCompletions(result: ResultKind): ProviderPayload {
-  const assistant: JsonObject = {
-    role: 'assistant',
-    content: null,
-    tool_calls: [{ id: CHAT_CALL_ID, type: 'function', function: { name: definition.name, arguments: argumentsText } }],
-  }
   return {
     id: 'chat-completions',
     label: 'Chat Completions',
-    summary: `POST /v1/chat/completions con ${QWEN_MODEL} en vLLM. El mismo formato sirven llama.cpp, Ollama en /v1 y Qwen Cloud.`,
+    summary: `POST /v1/chat/completions con ${QWEN_MODEL} en vLLM. El mismo formato lo sirven llama.cpp, Ollama (en su ruta /v1) y Qwen Cloud.`,
     link: 'tool_calls[].id en la respuesta y tool_call_id en el resultado.',
     sections: [
       {
@@ -69,23 +73,25 @@ function chatCompletions(result: ResultKind): ProviderPayload {
       },
       {
         title: 'Respuesta del modelo (campos que lee el harness)',
-        caption: 'arguments es texto JSON, no un objeto: hay que parsearlo. finish_reason vale "tool_calls".',
+        caption:
+          'vLLM separa el razonamiento en reasoning. arguments llega como texto JSON. Hay que parsearlo para tener un objeto. finish_reason vale "tool_calls" porque el modelo se ha parado para pedir herramientas.',
         body: {
           kind: 'json',
           value: {
             object: 'chat.completion',
             model: QWEN_MODEL,
-            choices: [{ index: 0, message: assistant, finish_reason: 'tool_calls' }],
+            choices: [{ index: 0, message: QWEN_ASSISTANT, finish_reason: 'tool_calls' }],
           },
         },
         highlight: { kind: 'contains', text: CHAT_CALL_ID },
       },
       {
         title: 'Lo que añades a messages antes de volver a llamar',
-        caption: 'El mensaje del asistente tal cual y, detrás, un mensaje tool por cada llamada.',
+        caption:
+          'Vuelves a enviar el historial entero. Conserva el mensaje del asistente con su reasoning y añade detrás un mensaje tool por cada llamada, con su id.',
         body: {
           kind: 'json',
-          value: [assistant, { role: 'tool', tool_call_id: CHAT_CALL_ID, content: quoteObservation[result] }],
+          value: [QWEN_ASSISTANT, { role: 'tool', tool_call_id: CHAT_CALL_ID, content: quoteObservation[result] }],
         },
         highlight: { kind: 'contains', text: CHAT_CALL_ID },
       },
@@ -94,23 +100,26 @@ function chatCompletions(result: ResultKind): ProviderPayload {
 }
 
 function responses(result: ResultKind): ProviderPayload {
-  const call: JsonObject = {
-    id: RESPONSES_ITEM_ID,
-    call_id: RESPONSES_CALL_ID,
-    type: 'function_call',
-    name: definition.name,
-    arguments: argumentsText,
-  }
+  const output: Array<JsonValue> = [
+    { type: 'reasoning', id: 'rs_68c0a1f2e9b3', summary: [] },
+    {
+      id: RESPONSES_ITEM_ID,
+      call_id: RESPONSES_CALL_ID,
+      type: 'function_call',
+      name: definition.name,
+      arguments: argumentsText,
+    },
+  ]
   return {
     id: 'responses',
     label: 'Responses API',
     summary: 'POST /v1/responses con gpt-6.2-sol. Con los modelos GPT-6.2, llamar a herramientas exige esta API.',
-    link: 'call_id, igual en function_call y en function_call_output. El id fc_… es otra cosa: identifica el elemento.',
+    link: 'call_id, igual en function_call y en function_call_output. El id fc_… solo identifica el elemento.',
     sections: [
       {
         title: 'Petición',
         caption:
-          'La definición va sin envoltorio function. Con strict: true, el modelo se ciñe al esquema, que debe tener additionalProperties: false y todos los campos en required. El prompt de sistema va en un mensaje developer al principio de input: con los modelos GPT-6.2, el parámetro instructions se coloca detrás de input y nunca sale de la caché.',
+          'La definición va sin envoltorio function. Con strict: true, el modelo se ciñe al esquema, que debe tener additionalProperties: false y todos los campos en required. El prompt de sistema va en un mensaje developer al principio de input. OpenAI lo pide ahí para aprovechar la caché de prefijo. Con los modelos GPT-6.2, el parámetro instructions se coloca detrás de input.',
         body: {
           kind: 'json',
           value: {
@@ -127,19 +136,20 @@ function responses(result: ResultKind): ProviderPayload {
       {
         title: 'Respuesta del modelo (output)',
         caption:
-          'La llamada es un elemento de output. Con modelos de razonamiento como este, output trae también elementos de razonamiento, que la guía de OpenAI pide devolver junto al resultado.',
-        body: { kind: 'json', value: { output: [call] } },
+          'output trae un elemento de razonamiento y otro con la llamada. summary está vacío porque la petición no pide un resumen del razonamiento.',
+        body: { kind: 'json', value: { output } },
         highlight: { kind: 'contains', text: RESPONSES_CALL_ID },
       },
       {
         title: 'input de la siguiente petición',
-        caption: 'Los elementos de output, y detrás un function_call_output. No hay rol tool.',
+        caption:
+          'Envía el input anterior, todos los elementos de output en su orden original y, al final, un function_call_output con el resultado.',
         body: {
           kind: 'json',
           value: [
             { role: 'developer', content: SYSTEM_PROMPT },
             { role: 'user', content: USER_QUESTION },
-            call,
+            ...output,
             { type: 'function_call_output', call_id: RESPONSES_CALL_ID, output: quoteObservation[result] },
           ],
         },
@@ -239,9 +249,6 @@ function templateJson(value: JsonValue): string {
  * November 2026) line by line; rendering the same messages through the real
  * template with @huggingface/jinja gives identical text.
  */
-const QWEN_REASONING =
-  'El cliente quiere saber cuánto cuesta enviar 2,4 kg de Zaragoza a Valencia. cotizar_envio pide origen, destino y peso_kg en kilogramos.'
-
 const QWEN_PROMPT = `<|im_start|>system
 Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.
 
@@ -308,7 +315,7 @@ function qwen(result: ResultKind): ProviderPayload {
     label: 'Qwen3.8 en crudo',
     summary:
       'El texto que procesa Qwen3.8-27B por debajo de la pestaña Chat Completions, servido con vllm serve Qwen/Qwen3.8-27B --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3.',
-    link: 'En el texto no hay ids: cada tool_response responde a la tool_call de la misma posición.',
+    link: 'En el texto no hay ids. Cada tool_response responde a la tool_call de la misma posición.',
     sections: [
       {
         title: 'Lo que recibe el modelo',
@@ -327,23 +334,14 @@ function qwen(result: ResultKind): ProviderPayload {
       {
         title: 'Lo que vLLM devuelve a tu código',
         caption:
-          'El parser de razonamiento aparta lo que va entre <think> y </think>, y el parser qwen3_coder convierte el bloque en tool_calls e inventa el id. Mira el esquema para dar tipo a cada valor: "2.4" pasa a ser 2.4. Si no puede convertirlo, como con "2,4 kg", lo deja como texto.',
-        body: {
-          kind: 'json',
-          value: {
-            role: 'assistant',
-            content: null,
-            tool_calls: [
-              { id: CHAT_CALL_ID, type: 'function', function: { name: definition.name, arguments: argumentsText } },
-            ],
-          },
-        },
+          'El parser guarda lo que va entre <think> y </think> en reasoning. El parser qwen3_coder convierte el bloque en tool_calls e inventa el id. Consulta el esquema para dar tipo a cada valor: "2.4" pasa a ser 2.4. Si no puede convertirlo, como con "2,4 kg", lo deja como texto.',
+        body: { kind: 'json', value: QWEN_ASSISTANT },
         highlight: null,
       },
       {
         title: 'El resultado, tal como lo escribe la plantilla',
         caption:
-          'Tu mensaje tool se convierte en un bloque <tool_response> dentro de un turno user. El tool_call_id se descarta.',
+          'Reenvías el mensaje assistant con su reasoning, como en la pestaña Chat Completions. A continuación, la plantilla convierte tu mensaje tool en un bloque <tool_response> dentro de un turno user. El tool_call_id se descarta.',
         body: { kind: 'text', text: qwenResultTurn(result) },
         highlight: { kind: 'block', from: '<tool_response>', to: '</tool_response>' },
       },

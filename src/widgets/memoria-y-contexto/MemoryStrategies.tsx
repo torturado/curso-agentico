@@ -22,10 +22,10 @@ type StrategyInfo = { id: StrategyId; name: string; how: string }
 
 const strategies: Array<StrategyInfo> = [
   { id: 'full', name: 'Historial completo', how: 'Envía todo lo que ha pasado.' },
-  { id: 'trim', name: 'Recorte', how: 'Conserva el system y los mensajes más recientes que caben.' },
+  { id: 'trim', name: 'Recorte', how: 'Conserva el prompt de sistema y los mensajes más recientes que caben.' },
   {
     id: 'summary',
-    name: 'Resumen y turnos recientes',
+    name: 'Resumen acumulado y turnos recientes',
     how: 'Un resumen que se actualiza conservando lo importante, más los turnos recientes en crudo.',
   },
   {
@@ -38,16 +38,16 @@ const strategies: Array<StrategyInfo> = [
 function describe(strategy: StrategyId, outcome: StrategyOutcome, budget: number): string {
   if (!outcome.fits) {
     return strategy === 'trim'
-      ? `No cabe ni el system con la última pregunta: ${formatCount(outcome.tokens)} tokens para ${formatCount(budget)}.`
+      ? `No caben ni siquiera el prompt de sistema y la última pregunta: ${formatCount(outcome.tokens)} tokens para ${formatCount(budget)}.`
       : `Necesita ${formatCount(outcome.tokens)} tokens y la entrada tiene ${formatCount(budget)}.`
   }
   const tokens = `${formatCount(outcome.tokens)} tokens`
   const latest = outcome.summaries.at(-1)
   if (latest) {
-    return `Envía el system, un resumen de los turnos 1 a ${latest.throughTurn} y los turnos ${latest.throughTurn + 1} a ${TURN_COUNT} en crudo: ${tokens}.`
+    return `Envía el prompt de sistema, un resumen de los turnos 1 a ${latest.throughTurn} y los turnos ${latest.throughTurn + 1} a ${TURN_COUNT} en crudo: ${tokens}.`
   }
   if (outcome.omitted > 0) {
-    return `Envía el system y los ${outcome.messages.length - 1} mensajes más recientes, y deja fuera ${outcome.omitted}: ${tokens}.`
+    return `Envía el prompt de sistema y los ${outcome.messages.length - 1} mensajes más recientes, y deja fuera ${outcome.omitted}: ${tokens}.`
   }
   return `Cabe todo: envía los ${outcome.messages.length} mensajes, ${tokens}.`
 }
@@ -122,8 +122,9 @@ function SummaryChain({ strategy, steps }: { strategy: StrategyId; steps: Array<
         </ol>
       )}
       <p className="text-sm text-ink-muted">
-        Los resúmenes están escritos a mano para reproducir lo que describe el libro. Un modelo real puede conservar el
-        dato o perder otro distinto: por eso hay que comprobarlo.
+        Los resúmenes están escritos a mano para reproducir la sobrecompresión: cada pasada con límite de palabras
+        vuelve a decidir qué conserva. Un modelo real puede mantener este dato y perder otro, así que comprueba los
+        resúmenes con los datos que deban sobrevivir.
       </p>
     </div>
   )
@@ -141,12 +142,12 @@ function SentMessages({ outcome }: { outcome: Extract<StrategyOutcome, { fits: t
       ) : null}
       {outcome.omitted > 0 ? (
         <li>
-          <Wire speaker="harness" label="harness">
+          <Wire speaker="harness" label="nota del simulador">
             <p className="text-ui text-ink-muted">
               {firstKeptTurn === undefined
-                ? `No envía los ${outcome.omitted} mensajes más antiguos.`
-                : `Sustituye los ${outcome.omitted} mensajes de los turnos 1 a ${firstKeptTurn} por el resumen que sigue.`}{' '}
-              La trayectoria completa sigue guardada aparte.
+                ? `El harness no envía los ${outcome.omitted} mensajes más antiguos.`
+                : `El harness sustituye los ${outcome.omitted} mensajes de los turnos 1 a ${firstKeptTurn} por el resumen que sigue.`}{' '}
+              La trayectoria completa sigue guardada aparte. Esta nota no llega al modelo.
             </p>
           </Wire>
         </li>
@@ -243,7 +244,7 @@ export function MemoryStrategies() {
           <fieldset className="border-b border-rule px-4 py-4 sm:px-5">
             <legend className="sr-only">Estrategia de memoria</legend>
             <p className="mb-3 text-sm text-ink-muted">
-              El usuario dijo en el turno 2 que en casa hay alergia a los frutos secos. En el turno {TURN_COUNT} pide un
+              El cliente dijo en el turno 2 que en casa hay alergia a los frutos secos. En el turno {TURN_COUNT} pide un
               dulce de Navidad. Elige una estrategia para ver qué recibe el modelo.
             </p>
             <RadioGroup

@@ -11,7 +11,11 @@ import { buildIndex, policyDocuments, retrievalQueries, retrieve } from './retri
 import type { Method, RetrievalSettings, ScoredDocument } from './retrieval'
 
 const methods: Array<{ id: Method; label: string; summary: string }> = [
-  { id: 'top-k', label: 'Top-k fijo', summary: 'Los k documentos más parecidos a la pregunta, sean como sean.' },
+  {
+    id: 'top-k',
+    label: 'Top-k fijo',
+    summary: 'Los k documentos más parecidos a la pregunta, aunque sean poco relevantes.',
+  },
   { id: 'threshold', label: 'Umbral', summary: 'Todos los que superan una similitud mínima, sin límite de número.' },
   {
     id: 'mmr',

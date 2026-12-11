@@ -48,7 +48,7 @@ function Connector() {
   )
 }
 
-/** The book's anatomy figure: pick a part, then compare a trace with and without it. */
+/** The parts of an agent: pick one, then compare a trace with and without it. */
 export function AgentAnatomy() {
   const [selected, setSelected] = useState<AnatomyPartId>('herramientas')
   const [view, setView] = useState<View>('con')
@@ -57,7 +57,7 @@ export function AgentAnatomy() {
   return (
     <div>
       <fieldset className="border-b border-rule px-4 py-4 sm:px-5">
-        <legend className="sr-only">Partes de un agente</legend>
+        <legend className="sr-only">Piezas de un agente</legend>
         <div className="grid items-center gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,2.2fr)_auto_minmax(0,1fr)] md:gap-3">
           <PartButton id="usuario" selected={selected} onSelect={setSelected} />
           <Connector />
@@ -96,8 +96,8 @@ export function AgentAnatomy() {
             <TabsTrigger value="sin">Sin la pieza</TabsTrigger>
           </TabsList>
           <p className="mt-2 text-sm text-ink-muted">
-            {view === 'sin' ? `${part.withoutLabel}.` : 'El agente completo.'} Traza guionizada para ilustrar el
-            síntoma.
+            {view === 'sin' ? `${part.withoutLabel}.` : 'El agente completo.'} Trayectoria escrita a mano para ilustrar
+            el síntoma.
           </p>
           <TabsContent value="con" className="mt-3">
             <Trace messages={part.withPart} />

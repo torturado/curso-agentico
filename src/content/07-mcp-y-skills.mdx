@@ -9,22 +9,31 @@ import { SkillsBudget } from '@/widgets/mcp-y-skills/SkillsBudget'
 
 <Objectives
   items={[
-    'Explicar cuántas integraciones ahorra MCP y quién mantiene cada una, qué hacen el host, el cliente (uno por servidor) y el servidor, y cuáles son las tres primitivas de un servidor.',
-    'Leer un intercambio MCP de la revisión 2026‑07‑28 y distinguir un error de protocolo de un error de ejecución de la herramienta.',
+    'Explicar cuántas integraciones ahorra MCP (Model Context Protocol) y quién mantiene cada pieza.',
+    'Describir qué hacen el host, el cliente (uno por servidor) y el servidor, y las tres primitivas que ofrece un servidor.',
+    'Leer un intercambio MCP según la revisión 2026‑07‑28 de la especificación y distinguir un error de protocolo de un error de ejecución de la herramienta.',
     'Decidir si una necesidad pide una herramienta propia, un servidor MCP o una Skill.',
-    'Calcular cuánto contexto ocupan las Skills instaladas gracias a la divulgación progresiva.',
+    'Calcular cuánto contexto ocupan las Skills instaladas con la divulgación progresiva.',
   ]}
 />
 
-En el módulo 3, las herramientas eran funciones de tu código que registrabas en tu harness. Eso funciona mientras las herramientas sean tuyas y tengas un solo agente. Deja de funcionar cuando quieres usar las de otros (GitHub, Figma, la empresa de transporte) desde varias aplicaciones a la vez, o cuando el agente necesita saber no solo qué herramientas hay, sino cómo se combinan para hacer un trabajo concreto.
+Para seguir este módulo necesitas tres ideas de módulos anteriores. Una herramienta es una función de tu código que el modelo puede pedir que se ejecute. El modelo escribe la llamada, con el nombre de la herramienta y sus argumentos, y tu código la ejecuta ([módulo 3](#/modulo/llamadas-a-herramientas)). El harness es el código que rodea al modelo. Le envía el historial, ejecuta las llamadas que el modelo pide y le devuelve los resultados ([módulo 4](#/modulo/el-harness)). El contexto es todo lo que recibe el modelo en una llamada (las instrucciones, las definiciones de herramientas y el historial), y su tamaño máximo se mide en tokens. Los tokens son los trozos de texto con los que trabaja el modelo y por los que se paga ([módulo 2](#/modulo/lo-que-ve-el-modelo) y [módulo 5](#/modulo/memoria-y-contexto)).
 
-Este módulo trata las dos respuestas que propone el libro. MCP conecta herramientas sin escribir pegamento para cada pareja. Las Skills empaquetan procedimientos que el agente carga solo cuando le hacen falta.
+El ejemplo vuelve a ser el asistente de envíos de una tienda online que recorre todo el curso. Un cliente pregunta cuánto le costará recibir su pedido, y el asistente responde con dos herramientas. `buscar_ultimo_pedido` encuentra el último pedido de un cliente y `cotizar_envio` calcula el precio y el plazo de un envío. En el caso de referencia, el pedido P-88213 del cliente C-1042 pesa 2,4 kg y va de Zaragoza a Valencia. El envío cuesta 6,90 € y tarda 2 días laborables.
+
+En los módulos 3 y 4, esas dos funciones estaban en el código del asistente. Eso basta mientras las herramientas sean tuyas y las use una sola aplicación. Deja de bastar en dos situaciones. En la primera, quieres usar desde varias aplicaciones herramientas que mantienen otros (GitHub, Figma, la API de la empresa de transporte). Cada aplicación tendría que escribir su propio código de integración para cada una. En la segunda, el agente tiene las herramientas pero no sabe cómo se combinan en un trabajo concreto, como una devolución, ni qué reglas tiene tu tienda.
+
+Anthropic propuso una respuesta para cada caso. Para la primera publicó **MCP** (Model Context Protocol, protocolo de contexto del modelo), un protocolo abierto para conectar una aplicación con servidores que le ofrecen herramientas, datos y plantillas de prompt (Anthropic, 2024). Para la segunda publicó las Skills, carpetas con instrucciones para un trabajo concreto que el agente carga solo cuando la tarea las pide (Anthropic, 2025a).
 
 ## El problema de las integraciones a medida
 
+Sin un protocolo común, cada pareja de aplicación y herramienta necesita su propio código de integración. Ese código pasa al modelo la definición de la herramienta y traduce las llamadas que el modelo escribe. Hay que ponerlo al día cada vez que cambia la API. Las API de OpenAI, Anthropic y Qwen representan las llamadas a herramientas con formatos distintos, como viste en el [módulo 3](#/modulo/llamadas-a-herramientas). Cambiar de modelo obliga también a reescribir las integraciones de esa aplicación.
+
+Con MCP, cada servicio ofrece sus herramientas a través de un **servidor MCP**, un programa que las expone con el protocolo. Cada aplicación habla con cada servidor mediante un **cliente MCP**, y abre uno por cada servidor al que se conecta.
+
 <Predict
   id="mcp-cuantas-piezas"
-  question="Tu empresa tiene 3 aplicaciones con un modelo dentro (el asistente de la tienda, un bot interno y el editor del equipo) y quiere que las tres usen 4 servicios: pedidos, tarifas, seguimiento y facturas. Lo haces con MCP. Contando lo que hay que añadir a cada aplicación y a cada servicio, ¿cuántos componentes distintos hay que programar y mantener (no cuántas conexiones habrá en ejecución)?"
+  question="Tu empresa tiene 3 aplicaciones que usan un modelo (el asistente de la tienda, un bot interno y el editor del equipo) y quiere que las tres usen 4 servicios: pedidos, tarifas, seguimiento y facturas. Lo haces con MCP. Contando lo que hay que añadir a cada aplicación y a cada servicio, ¿cuántos componentes distintos hay que programar y mantener? No se pregunta cuántas conexiones habrá en ejecución."
   options={[
     '12: una por cada pareja de aplicación y servicio.',
     '7: el soporte de MCP de cada aplicación y un servidor por servicio.',
@@ -33,91 +42,111 @@ Este módulo trata las dos respuestas que propone el libro. MCP conecta herramie
   ]}
   answer={1}
 >
-  Cada aplicación implementa el protocolo una vez, y cada servicio publica un servidor: 3 + 4 = 7. Sin un protocolo común son 3 × 4 = 12 integraciones a medida, y cada cambio en la API de un servicio obliga a tocar tres. El host abre un cliente por cada servidor conectado, pero todos son instancias del mismo código, el soporte de MCP de la aplicación: no se escribe un cliente por pareja. Un único servidor central confunde MCP con una pasarela: cada servicio tiene su propio servidor.
+  Cada aplicación implementa el protocolo una vez y cada servicio publica un servidor. Son 3 + 4 = 7 piezas. Sin un protocolo común serían 3 × 4 = 12 integraciones a medida, y cada cambio en la API de un servicio obligaría a tocar tres. En ejecución sí hay 12 clientes, uno por cada servidor en cada aplicación. Todos salen del mismo código, el soporte de MCP de su aplicación, que se programa una sola vez. La opción del servidor central confunde MCP con una pasarela. En MCP, cada servicio tiene su propio servidor.
 </Predict>
 
-Con N modelos o aplicaciones y M herramientas, cada pareja necesita su propio código: describir la herramienta con su esquema, traducir las llamadas del modelo y mantenerlo todo al día cada vez que cambia una API. Un modelo nuevo con otra convención de llamadas obliga a reescribir todas sus integraciones. Un protocolo común convierte N × M en N + M: cada aplicación aprende el protocolo una vez y cada proveedor mantiene un único servidor. Si cambia la API de arXiv, quienes mantienen su servidor MCP lo arreglan una vez y todos sus usuarios reciben el arreglo sin hacer nada.
+Maarten Grootendorst y Jay Alammar plantean esta cuenta en *An Illustrated Guide to AI Agents* (O’Reilly, 2026). Con N aplicaciones o modelos y M herramientas hacen falta N × M integraciones a medida, y un protocolo común las reduce a N + M piezas. Cada aplicación aprende el protocolo una vez, y cada herramienta vive en un único servidor, que mantiene quien lo publica (a menudo, la empresa que ofrece el servicio). Los clientes no cuentan como piezas. La aplicación los abre en ejecución como copias del mismo código. Si la empresa de transporte cambia su API, quien mantiene su servidor MCP lo arregla una vez. Las aplicaciones que usan ese servidor reciben el arreglo sin tocar su código.
 
-<Figure caption="Cambia N y M y alterna entre «A medida» y «Con MCP». Fíjate en la última línea: quién tiene que arreglar qué cuando cambia la API de un servicio.">
+<Figure caption="Cambia N y M y alterna entre «A medida» y «Con MCP». La última línea dice qué hay que tocar cuando cambia la API de un servicio.">
   <IntegrationCount />
 </Figure>
 
+Anthropic publicó MCP como estándar abierto en noviembre de 2024 (Anthropic, 2024), y en diciembre de 2025 lo donó a la Agentic AI Foundation, un fondo de la Linux Foundation (Anthropic, 2025b). La documentación de MCP lo presenta como el puerto USB-C de las aplicaciones de IA, una forma estándar de conectarlas con sistemas externos. Lo admiten asistentes como Claude y ChatGPT y editores como Visual Studio Code y Cursor. Muchos servicios publican su propio servidor, como Figma, GitHub o Home Assistant.
+
 <Aside kind="libro">
-  MCP (Model Context Protocol) es un estándar abierto que Anthropic publicó en noviembre de 2024 y que a menudo se describe como «el puerto USB-C de la IA». El libro lo considera probablemente uno de los protocolos más populares en 2026, con servidores para Figma, GitHub o Home Assistant, entre muchos otros.
+  MCP es, probablemente, uno de los protocolos más populares de 2026.
 </Aside>
 
 ## Host, cliente y servidor
 
-MCP reparte el trabajo entre tres piezas:
+Cuando el asistente de la tienda usa un servidor MCP, intervienen tres piezas:
 
 | Pieza | Qué hace | Ejemplos |
 | --- | --- | --- |
-| **Host** | La aplicación con el modelo dentro. Gestiona las conexiones, entrega las herramientas al modelo y decide qué llamadas se hacen. | ChatGPT, Claude, Cursor, GitHub Copilot, o el harness del módulo 4 |
-| **Cliente** | Código dentro del host con una conexión 1:1 con un servidor. Descubre lo que ofrece y le reenvía las peticiones. Hay **uno por cada servidor conectado**. | Viene con el host o con un SDK de MCP |
-| **Servidor** | Un programa ligero que expone un servicio o una fuente de datos a través del protocolo. | Un servidor de GitHub, otro de arXiv, el de envíos de la tienda |
+| **Host** | La aplicación que usa el modelo. Llama al modelo y crea un cliente por cada servidor. Le pasa al modelo las herramientas disponibles y envía al servidor las llamadas que el modelo pide, o las deniega. | ChatGPT, Claude, Cursor, GitHub Copilot o tu propio harness |
+| **Cliente** | Código dentro del host que mantiene la conexión con un servidor. Le pregunta qué ofrece y le reenvía las peticiones. Hay uno por cada servidor conectado. | Viene con el host o con un SDK de MCP, la biblioteca que implementa el protocolo en un lenguaje |
+| **Servidor** | Un programa que ofrece las herramientas o los datos de un servicio a través del protocolo. | El servidor de GitHub, el de envíos de la empresa de transporte |
 
-Un servidor puede ofrecer tres tipos de cosas, las **primitivas**:
+El modelo no forma parte del host. Si construyes tu propio agente, el host es tu harness con sus clientes MCP. El modelo sigue donde estaba en el [módulo 4](#/modulo/el-harness), detrás de la API de su proveedor. Desde ahí elige qué herramienta llamar y con qué argumentos, y el host envía esa llamada al servidor por el cliente que corresponde. También puede denegarla, por ejemplo si el usuario no la aprueba. La especificación recomienda que siempre haya una persona capaz de denegar una llamada a una herramienta.
 
-- **Herramientas** (tools): acciones que el modelo puede invocar, como `cotizar_envio` o `create_pr`.
-- **Recursos** (resources): datos que el host puede cargar como contexto, como archivos, documentos o tablas. Las fichas de producto del catálogo de la tienda serían recursos.
-- **Prompts**: plantillas reutilizables, como «responder a una reclamación de un envío retrasado».
+Un servidor puede ofrecer tres tipos de cosas, que la especificación llama **primitivas**. Cada una la controla alguien distinto:
 
-Los mensajes siguen JSON-RPC 2.0: peticiones con `method` e `id`, y respuestas con `result` o con `error`.
+- Las herramientas (*tools*) son acciones que decide invocar el modelo, como `cotizar_envio` o `create_pr`.
+- Los recursos (*resources*) son datos que la aplicación decide añadir al contexto, como archivos, documentos o tablas. El host puede dejar que el usuario los elija en una lista o añadirlos por su cuenta. Las fichas de producto del catálogo de la tienda serían recursos.
+- Los prompts son plantillas de mensaje que elige el usuario, normalmente como comandos de la interfaz que empiezan por `/`. Un servidor de atención al cliente podría ofrecer una para «responder a una reclamación de un envío retrasado». El servidor escribe la plantilla y el usuario decide cuándo usarla.
+
+Los mensajes entre cliente y servidor siguen JSON-RPC 2.0, un formato estándar en JSON para pedir a otro programa que ejecute una operación. Cada petición lleva en `method` el nombre de la operación, por ejemplo `tools/list` para pedir la lista de herramientas o `tools/call` para llamar a una. También lleva un `id` que la respuesta repite, para que el cliente sepa a qué petición contesta. La respuesta trae `result` si todo ha ido bien, o `error`, con un código numérico, si algo ha fallado.
+
+El protocolo define dos transportes, los canales que llevan los mensajes de un programa a otro. Con stdio, el host arranca el servidor como un proceso más en la misma máquina, y los dos se pasan los mensajes línea a línea por la entrada y la salida estándar. Con Streamable HTTP, que es el que usan los servidores remotos, cada mensaje es una petición HTTP POST a una dirección del servidor.
 
 ## Un intercambio, mensaje a mensaje
 
-El asistente de la tienda ya no tiene `cotizar_envio` en su código: se la ofrece un servidor MCP de envíos. Antes de verlo, piensa qué pasa cuando algo falla.
+Supón que la empresa de transporte publica `cotizar_envio` en un servidor MCP de envíos y que el asistente de la tienda la usa desde ahí, en lugar de tenerla en su propio código. El servidor puede recibir una petición que no cumple el formato del protocolo, o una petición válida cuya operación no puede completar. Un usuario escribe que su paquete pesa 2400 g, y el modelo copia la cifra en el argumento `peso_kg`, que va en kilogramos.
 
 <Predict
   id="mcp-error-ejecucion"
-  question="El servidor de envíos recibe una llamada bien formada a cotizar_envio con peso_kg: 2400, y su máximo es de 30 kg por paquete. ¿Cómo debe responder?"
+  question="La petición a cotizar_envio tiene la estructura correcta, pero peso_kg: 2400 supera el límite de 30 kg del servicio. ¿Qué respuesta MCP corresponde a este fallo?"
   options={[
-    'Con un error JSON-RPC, código -32602, de parámetros no válidos.',
-    'Con un result normal que lleva isError: true y un texto que explica qué corregir.',
-    'Con un error HTTP 500.',
-    'Con un result con isError: false y el precio de un paquete de 30 kg.',
+    'Enviar un error JSON-RPC con el código -32602.',
+    'Devolver result con isError: true y explicar que 2400 kg supera el límite.',
+    'Responder con HTTP 500 y dejar vacío el cuerpo de la respuesta.',
+    'Devolver isError: false y calcular el precio para el máximo permitido.',
   ]}
   answer={1}
 >
-  La especificación separa dos tipos de error. Los **de protocolo** (una herramienta que no existe, una petición mal formada, un fallo del servidor) son errores JSON-RPC, que el modelo difícilmente puede arreglar. Los **de ejecución** (una API que falla, un valor fuera de rango, una regla de negocio) van dentro de `result`, con `isError: true` y un texto que permite al modelo corregirse y reintentar. 2400 kg es un valor fuera de rango: la petición MCP es correcta, lo que no tiene sentido es el pedido. Un 500 lo esconde, y cotizar 30 kg cambia la petición sin avisar.
+  La especificación separa dos tipos de error. Los **de protocolo** (una herramienta que no existe, una petición mal formada, un fallo del servidor) son errores JSON-RPC, que el modelo difícilmente puede arreglar. Los **de ejecución** (una API que falla, un valor fuera de rango, una regla de negocio) van dentro de `result`, con `isError: true` y un texto que permite al modelo corregirse y reintentar. Aquí la petición MCP es correcta y falla el dato, 2400 kg, un valor fuera de rango. El código -32602 se usa para parámetros inválidos del protocolo, como un nombre de herramienta desconocido. Un error HTTP 500 esconde el motivo. Cotizar 30 kg cambia la petición sin avisar.
 </Predict>
 
-<Figure caption="Empieza por «Llamada correcta» y avanza paso a paso: mira qué mensajes ve el modelo y cuáles se quedan entre el cliente y el servidor. Después prueba las otras tres variantes y fíjate en dónde acaba cada error.">
+El simulador reproduce el intercambio con los mensajes de la especificación. Arriba hay una franja con el usuario, el modelo, el host (que el simulador divide en el harness y el cliente MCP) y el servidor de envíos. En cada paso, la franja marca quién envía y quién recibe. Debajo aparece el mensaje tal cual. Entre el cliente y el servidor es JSON-RPC, y entre el harness y el modelo, un mensaje de chat en el formato de Chat Completions del [módulo 3](#/modulo/llamadas-a-herramientas). La variante «Llamada correcta» empieza con `server/discover`, la petición con la que el cliente pregunta al servidor qué versiones del protocolo admite y qué ofrece.
+
+<Figure caption="Empieza por «Llamada correcta» y avanza paso a paso. Mira qué mensajes ve el modelo y cuáles se quedan entre el cliente y el servidor. Después prueba las otras tres variantes para ver dónde acaba cada error.">
   <McpExchangeStepper />
 </Figure>
 
-Tres cosas que el simulador deja a la vista:
+El modelo no habla MCP. Recibe las herramientas en el parámetro `tools` de su API, como en el [módulo 3](#/modulo/llamadas-a-herramientas), y escribe las llamadas en su propio formato. El host traduce en los dos sentidos. Convierte la respuesta de `tools/list` en definiciones de herramientas para el modelo, y cada llamada que el modelo escribe en `tool_calls`, en una petición `tools/call` al servidor.
 
-- **El modelo no habla MCP.** Recibe las herramientas en su parámetro `tools`, como en el módulo 3, y escribe llamadas en su propio formato. El host traduce en los dos sentidos: `tools/list` a definiciones, y cada `tool_call` a un `tools/call`.
-- **Las herramientas se descubren en tiempo de ejecución.** El cliente pide la lista al servidor y el modelo elige entre lo que hay, sin saber nada de la API que hay detrás.
-- **Cada error acaba en un sitio distinto.** Un error de ejecución llega al modelo como cualquier otro resultado. Un error de protocolo lo recibe el cliente. Si es de versión, el cliente lo resuelve solo; si afecta a una llamada del modelo, el host tiene que convertirlo en el resultado de esa llamada, porque, como viste en el módulo 4, cada `tool_call` necesita su respuesta.
+Las herramientas se descubren con la aplicación en marcha. El cliente pide la lista al servidor, y el modelo elige entre las herramientas que recibe sin saber nada de la API que hay detrás. Pero nada le impide pedir una herramienta que no está en la lista. En la variante «Herramienta desconocida», el modelo se inventa `cotizar_envio_urgente` a partir de la pregunta del usuario. Un host que compara el nombre con la lista antes de enviarlo, como el validador del módulo 3, lo detecta sin molestar al servidor. El del simulador no lo compara, y el servidor responde con un error de protocolo.
+
+Un error de ejecución viaja dentro de `result`, y el host se lo pasa al modelo como cualquier otro resultado. Un error de protocolo lo recibe el cliente. Ante el código `-32022`, «Versión no soportada», el cliente reintenta con una versión que ambos admitan, si hay alguna. En una petición con parámetros inválidos, tiene que corregirlos antes de reintentar. Si un error deja sin respuesta una llamada del modelo, el host lo convierte en el resultado de esa llamada. MCP permite al cliente pasar al modelo los errores de protocolo. La API del modelo necesita el resultado de cada llamada antes de que vuelvas a llamarlo ([módulo 4](#/modulo/el-harness)).
 
 | | Error de protocolo | Error de ejecución |
 | --- | --- | --- |
 | Forma | `error` de JSON-RPC, con `code` | `result` con `isError: true` |
-| Ejemplos | -32602: herramienta desconocida o petición mal formada; -32022: versión no soportada | Una API caída, un valor fuera de rango, una regla de negocio |
+| Ejemplos | `-32602` para parámetros inválidos, como un nombre de herramienta desconocido. `-32022` para una versión no soportada | Una API caída, un valor fuera de rango o con un formato equivocado, una regla de negocio |
 | Quién lo recibe | El cliente | El modelo, a través del host |
-| Quién lo arregla | El cliente o el host | El modelo, en el paso siguiente |
+| Qué pasa después | Si la versión es incompatible, se reintenta con una versión en común. Si los parámetros son inválidos, se corrigen antes de reintentar. Si falla una llamada del modelo, el host le devuelve el error como resultado | El modelo recibe el error y puede corregir la llamada |
+
+Si falta el nombre de la herramienta o el servidor no lo reconoce, el fallo está en los parámetros de `tools/call` y es de protocolo. Si la herramienta existe y rechaza los datos de entrada, la especificación lo considera un error de ejecución. Sus ejemplos son una fecha con un formato equivocado o un valor fuera de rango. Es el caso de `peso_kg: 2400`. El servidor responde con `isError: true`, y el modelo lee el mensaje y puede corregir la llamada.
+
+En el simulador verás dos campos más en la respuesta a `server/discover` y en la lista de herramientas. `ttlMs` dice cuántos milisegundos puede el cliente reutilizar la respuesta sin volver a pedirla (300.000 ms son 5 minutos). `cacheScope` dice si puede compartirla entre usuarios (`public`) o no (`private`).
+
+La especificación pide a los servidores que devuelvan `tools/list` en un orden estable para facilitar la caché de prefijo que viste en el [módulo 5](#/modulo/memoria-y-contexto). En la API de Anthropic, las definiciones de herramientas forman parte del prefijo que se puede guardar en caché, y este debe coincidir exactamente con el de una petición reciente para reutilizarse. Si cambia el orden de las herramientas, cambia el prefijo y esa entrada no se puede reutilizar (Anthropic, 2026).
+
+Todos los resultados llevan un campo `resultType`. En el simulador vale siempre `complete`, que indica que la respuesta está terminada. El otro valor, `input_required`, lo usa un servidor que necesita un dato del usuario antes de terminar.
 
 <Aside kind="libro">
-  MCP no sustituye la capacidad del modelo de llamar a herramientas. El modelo tiene que seguir eligiendo bien y escribiendo llamadas bien formadas; MCP solo estandariza cómo llegan esas llamadas a las herramientas.
+  MCP no sustituye la capacidad del modelo de llamar a herramientas. Estandariza cómo llegan las llamadas a las herramientas, pero elegir la herramienta adecuada y escribir una llamada bien formada sigue siendo trabajo del modelo.
 </Aside>
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  La revisión actual de la especificación es la 2026‑07‑28, y el simulador usa sus mensajes. No tiene sesiones de protocolo: cada petición lleva en `_meta` su versión, la identidad del cliente y sus capacidades, y los servidores deben implementar `server/discover`. Todos los resultados llevan `resultType`, las listas llevan `ttlMs` y `cacheScope` para que el cliente pueda guardarlas, y los servidores deberían devolver `tools/list` siempre en el mismo orden, para que no se rompan ni esa caché ni la caché de prefijo del modelo, que viste en el módulo 5. Los transportes son stdio, para un servidor local que el host arranca como subproceso, y Streamable HTTP, para servidores remotos. Las revisiones hasta la 2025‑11‑25 empezaban con un handshake `initialize` y `notifications/initialized` que la 2026‑07‑28 ha eliminado, así que muchos tutoriales y SDK todavía lo muestran.
+  La especificación de MCP se publica en revisiones con fecha. La actual es la 2026‑07‑28, y el simulador usa sus mensajes. En esta revisión el protocolo no tiene estado, es decir, el servidor trata cada petición por separado, sin recordar las anteriores. Cada petición lleva en `_meta` lo necesario para entenderla sola: la versión del protocolo, las capacidades del cliente (las funciones opcionales del protocolo que admite) y, normalmente, el nombre y la versión del cliente. Así, cualquier copia del servidor puede atender cualquier petición. Un servicio con mucho tráfico puede repartirlo entre varias copias sin que compartan datos. Según el anuncio de la revisión, el protocolo sin estado era una de las mejoras que más pedían los desarrolladores de servidores. Hasta la revisión 2025‑11‑25, cada conexión empezaba con un intercambio inicial (*handshake*) de mensajes `initialize` y `notifications/initialized`. Ese intercambio abría una sesión que el servidor tenía que recordar. Lo verás todavía en tutoriales anteriores a la 2026‑07‑28. Los SDK oficiales de TypeScript, Python, Go y C# ya se han actualizado.
 </Aside>
 
-## Skills: el cómo, no el qué
+## Skills: cómo se hace un trabajo
 
-Las herramientas y MCP le dan acciones al agente. No le dicen cuándo usarlas ni cómo encajan en un trabajo, y no saben nada de las costumbres de tu equipo. El ejemplo del libro: tener que repetirle a un agente de código «usa uv, no pip» en cada sesión.
+Las herramientas y MCP le dan acciones al agente, pero no le dicen cuándo usarlas ni cómo encajan en un trabajo. Las normas de tu empresa no están en ninguna de las dos. Para atender una devolución, el asistente tendría que conocer el procedimiento de la tienda: buscar el pedido, comprobar que no han pasado 30 días desde la entrega, cotizar la recogida y, si el cliente vive en las islas, aplicar otras reglas. Puedes meterlo en el prompt de sistema, pero entonces viaja en todas las peticiones, también en las que no son devoluciones, que son la mayoría. Lo mismo pasa con cada procedimiento que añadas.
 
-Una **Skill** es un paquete de instrucciones, scripts y recursos que el agente usa como contexto para una tarea. Guarda conocimiento procedimental: qué herramientas usar, en qué orden y con qué reglas. Las creó Anthropic. El libro lo resume así: la definición de una herramienta dice **qué** hace; una Skill dice **cómo** se hace un trabajo.
+Una **Skill** es una carpeta que el agente carga solo cuando la tarea lo pide. Contiene las instrucciones para un trabajo concreto y, a veces, scripts y otros archivos de apoyo. Guarda conocimiento procedimental (qué herramientas usar, en qué orden y con qué reglas). Según Grootendorst y Alammar (2026), la definición de una herramienta dice qué hace esa herramienta, y una Skill dice cómo se hace un trabajo.
 
-Una Skill es una carpeta. El único archivo obligatorio es `SKILL.md`: unos metadatos en YAML al principio (`name` y `description`) y, debajo, instrucciones en Markdown. Las variantes y el código de apoyo van en archivos aparte, que el cuerpo menciona para que el agente los lea solo cuando le toque.
+Anthropic presentó las Skills en octubre de 2025 y en diciembre de ese año publicó el formato como estándar abierto, Agent Skills (Anthropic, 2025a). El formato no depende de los productos de Anthropic. Cualquier harness puede leerlo, y lo admiten otras aplicaciones. El editor Visual Studio Code, por ejemplo, busca las Skills en la carpeta `.agents/skills/` del proyecto.
+
+El único archivo obligatorio de la carpeta es `SKILL.md`. Empieza con unos metadatos en YAML, un formato de texto con pares de clave y valor (`name` y `description`), y debajo va el cuerpo, con las instrucciones en Markdown. Las variantes y el código de apoyo van en archivos aparte, que el cuerpo menciona para que el agente los lea solo cuando los necesite.
+
+Las Skills se instalan en el harness, normalmente como carpetas que este lee al arrancar. El harness incluye el nombre y la descripción de cada una en el contexto, por ejemplo, en el prompt de sistema o en la descripción de una herramienta. Quien decide activar una es el modelo. Cuando la tarea encaja con una descripción, pide el `SKILL.md` de esa Skill con una llamada a herramienta. Puede usar la herramienta de leer archivos que ya tenga o una específica para activar Skills, si el harness la ofrece. El cuerpo vuelve como resultado de esa llamada, y desde ese momento forma parte del contexto. La guía de Agent Skills para quien escribe un harness describe estos dos caminos (Agent Skills, 2026). También recomienda que el usuario pueda activar una Skill a mano, normalmente con un comando como `/devoluciones`.
 
 <Predict
   id="skills-tokens-siempre"
-  question="Según el libro, cada Skill tiene unos 100 tokens de metadatos y un cuerpo de hasta 5000. Tienes 40 instaladas y en este turno no se activa ninguna. ¿Cuántos tokens de Skills lleva cada petición al modelo?"
+  question="Según la especificación de Agent Skills, los metadatos de cada Skill ocupan unos 100 tokens, y se recomienda que el cuerpo se quede por debajo de 5000. Tienes 40 Skills instaladas y en este turno no se activa ninguna. ¿Cuántos tokens de Skills lleva cada petición al modelo?"
   options={[
     'Ninguno: si no se activan, no ocupan nada.',
     'Unos 4000: el nombre y la descripción de cada una.',
@@ -126,101 +155,111 @@ Una Skill es una carpeta. El único archivo obligatorio es `SKILL.md`: unos meta
   ]}
   answer={1}
 >
-  El agente tiene que saber qué Skills existen para decidir si abre alguna, así que los metadatos de todas van siempre en el contexto, normalmente en el prompt de sistema: unos 100 tokens cada una, 40 × 100 = 4000. Los cuerpos solo entran al activarse. Si estuvieran todos cargados siempre, serían hasta 40 × 5000 = 200.000 tokens más en cada llamada, la mayoría sin relación con lo que se pregunta.
+  Para decidir si activa alguna, el modelo tiene que saber qué Skills existen. Los metadatos de todas van siempre en el contexto, por ejemplo, en el prompt de sistema o en la descripción de una herramienta. Son unos 100 tokens por Skill, 40 × 100 = 4000. Los cuerpos solo entran al activarse. Si estuvieran todos cargados siempre, serían hasta 40 × 5000 = 200.000 tokens más en cada llamada, la mayoría sin relación con lo que se pregunta.
 </Predict>
 
-<Figure caption="Una Skill para el asistente de la tienda: el procedimiento de una devolución. Mira qué capa entra en el contexto en cada momento y cuánto ocupa.">
+El widget siguiente muestra una Skill de devoluciones para el asistente de la tienda, con su carpeta, sus metadatos, su cuerpo y sus archivos de apoyo. Cuenta también los tokens que ocupa cada parte.
+
+<Figure caption="El procedimiento de devolución de la tienda, escrito como Skill. Mira qué capa entra en el contexto en cada momento y cuánto ocupa.">
   <SkillAnatomy />
 </Figure>
 
+El paso 5 del cuerpo pide ejecutar un script, y para eso el agente necesita una herramienta que ejecute comandos. En los productos de Anthropic, las Skills funcionan en un entorno con sistema de archivos donde el modelo puede lanzar comandos de terminal (bash). Los scripts se ejecutan sin cargarse en el contexto, al que solo llega lo que imprimen. Un harness sin esa herramienta puede leer las instrucciones de una Skill, pero no ejecutar sus scripts.
+
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  La especificación pública de Agent Skills (agentskills.io) exige `name` y `description`. `name` tiene como mucho 64 caracteres, solo minúsculas, números y guiones, y debe coincidir con el nombre de la carpeta. `description` tiene como mucho 1024 caracteres y debe decir qué hace la Skill y cuándo usarla. La documentación de Anthropic añade que los scripts de la carpeta se ejecutan sin cargarlos: al contexto solo llega lo que imprimen.
+  La especificación de Agent Skills (agentskills.io) exige `name` y `description`. `name` tiene como mucho 64 caracteres y debe coincidir con el nombre de la carpeta. Solo admite minúsculas, números y guiones, sin guion al principio ni al final, ni dos seguidos. `description` tiene como mucho 1024 caracteres y debería decir qué hace la Skill y cuándo usarla.
 </Aside>
 
 ### Divulgación progresiva
 
-Las Skills se cargan en tres capas:
+Cargar cada parte de una Skill solo cuando hace falta se llama **divulgación progresiva** (*progressive disclosure*). Las Skills se cargan en tres capas:
 
 | Capa | Qué contiene | Cuándo entra en el contexto | Tamaño aproximado |
 | --- | --- | --- | --- |
 | 1 | Metadatos de `SKILL.md`: `name` y `description` | Siempre, para todas las Skills instaladas | Unos 100 tokens |
-| 2 | Cuerpo de `SKILL.md` | Cuando la Skill se activa | Menos de 5000 tokens |
-| 3 | Archivos de la carpeta | Cuando el cuerpo los pide | Lo que hagan falta |
+| 2 | Cuerpo de `SKILL.md` | Cuando la Skill se activa | Menos de 5000 tokens (recomendado) |
+| 3 | Archivos de la carpeta | Cuando el cuerpo los pide | Lo que ocupen los archivos que se lean |
 
-<Figure caption="Cambia el número de Skills instaladas y activa una. Compara la barra de arriba con la de abajo: esa diferencia es lo que te ahorra cargar cada capa solo cuando hace falta.">
+El widget siguiente suma los tokens de Skills que lleva cada petición, según cuántas tengas instaladas y si se activa una. Después lo compara con lo que costaría cargar siempre todos los cuerpos, contando cada uno con el máximo recomendado de 5000 tokens.
+
+<Figure caption="Cambia el número de Skills instaladas y activa una. La diferencia entre la barra de arriba y la de abajo es lo que se ahorra al cargar cada capa solo cuando hace falta.">
   <SkillsBudget />
 </Figure>
 
-Como el agente solo ve los metadatos, **la descripción es el disparador**. `description: Devoluciones.` no le dice cuándo abrir la Skill; «Úsala cuando un cliente quiera devolver un pedido, pregunte si todavía puede hacerlo o cuánto le costará enviarlo de vuelta» sí. Escríbela como escribiste las descripciones de las herramientas en el módulo 3: qué hace y cuándo usarla, con las palabras que usaría quien pregunta.
+Antes de abrir una Skill, el modelo solo ha visto su nombre y su descripción, y con eso decide si la activa. Una descripción como `Devoluciones.` no le dice cuándo abrirla. Esta sí: «Úsala cuando un cliente quiera devolver un pedido, pregunte si todavía puede hacerlo o cuánto le costará enviarlo de vuelta». Escríbela como las descripciones de herramientas del [módulo 3](#/modulo/llamadas-a-herramientas). Di qué hace la Skill y cuándo usarla, con las palabras que usaría quien pregunta.
 
 <Aside kind="libro">
-  El libro describe la carga del cuerpo como una herramienta más que el agente llama para obtener contexto, y la justifica por ingeniería de contexto: unas instrucciones largas que no tienen que ver con la petición actual solo ocupan sitio. Por la misma razón recomienda dividir una Skill en archivos cuando tiene variantes con estructuras distintas, como su ejemplo de notas de reunión con un formato por tipo de reunión.
+  Describen la carga del cuerpo como una herramienta más, que el agente llama para obtener contexto. La justifican con la ingeniería de contexto, el trabajo de decidir qué entra en cada llamada al modelo ([módulo 5](#/modulo/memoria-y-contexto)). Unas instrucciones largas que no tienen que ver con la petición actual solo ocupan sitio. Por la misma razón recomiendan dividir una Skill en varios archivos cuando tiene que cubrir variantes que piden estructuras distintas. Cada variante va en su archivo y solo se carga la que toca.
 </Aside>
+
+En la Skill de devoluciones del widget, las reglas de las islas van en un archivo aparte, y una devolución desde Valencia nunca lo carga.
 
 ## Herramienta, MCP o Skill
 
-Las tres piezas se combinan, pero cada una responde a una necesidad distinta:
+Las tres piezas se combinan en un mismo agente. Grootendorst y Alammar (2026) dan un criterio para elegir cada una, que aplicado a la tienda queda así:
 
-| Necesitas | Usa |
-| --- | --- |
-| Que el modelo actúe sobre el mundo o consulte datos | Una **herramienta**: una función y su definición |
-| Reutilizar herramientas de terceros en varias aplicaciones y modelos, sin pegamento propio, y que su proveedor mantenga la integración | Un **servidor MCP**, conectado a través de un cliente en tu host |
-| Enseñar un trabajo recurrente, con sus convenciones, el orden de las herramientas y las reglas de la casa, sin cargarlo en cada prompt | Una **Skill**, con divulgación progresiva |
-| Más definiciones de herramientas de las que caben bien en el contexto | **Tool RAG** y menos herramientas, más estrechas (módulo 3) |
+| Necesitas | Usa | En la tienda |
+| --- | --- | --- |
+| Que el modelo actúe sobre tu sistema o consulte tus datos | Una herramienta, con su función y su definición | `buscar_ultimo_pedido`, sobre la base de datos de pedidos |
+| Usar herramientas que mantiene otro desde varias aplicaciones o modelos, sin código de integración propio | Un servidor MCP, conectado a través de un cliente en tu host | `cotizar_envio`, publicada por la empresa de transporte |
+| Enseñar un trabajo recurrente, con el orden de las herramientas y las reglas de la casa, sin cargarlo en cada petición | Una Skill, con divulgación progresiva | La Skill `devoluciones` |
+| Más definiciones de herramientas de las que caben bien en el contexto | Menos herramientas y más estrechas, o recuperar en cada petición solo las definiciones relevantes (*tool RAG*, [módulo 3](#/modulo/llamadas-a-herramientas)) | Un asistente que acumulara decenas de herramientas |
 
 ### A2A: cuando al otro lado hay un agente
 
-MCP conecta un agente con herramientas: algo que recibe una llamada, la ejecuta y devuelve un resultado. Cuando al otro lado hay otro agente, con sus propios objetivos, que puede pedir datos que le faltan, informar del progreso y tardar horas, el protocolo es **A2A** (Agent2Agent), creado en origen por Google.
+MCP conecta un agente con herramientas, que reciben una llamada, la ejecutan y devuelven un resultado. A veces al otro lado hay otro agente, con su propio modelo y sus propias herramientas. Ese agente puede pedir los datos que le faltan, informar de cómo va y tardar horas en terminar. Para ese caso existe **A2A** (Agent2Agent), un protocolo abierto para que dos agentes se comuniquen. Google lo presentó en abril de 2025 como complemento de MCP. En junio de ese año lo cedió a la Linux Foundation, que desde entonces lo aloja como proyecto independiente (Google, 2025a y 2025b).
 
-Los dos se complementan: cada agente puede usar sus servidores MCP para las herramientas, y A2A conecta agentes construidos con marcos distintos y en nubes distintas. Cada agente publica una **agent card**, un JSON en `/.well-known/agent-card.json` con lo que sabe hacer y dónde encontrarlo, y la conversación entre ellos admite varios turnos, envío del progreso en streaming y la devolución de resultados y artefactos al terminar. Los sistemas de varios agentes son el tema del módulo 8.
+En una tienda, el asistente de atención al cliente podría pedir al agente de la empresa de transporte que organice una recogida. Cada uno usa sus propios servidores MCP para sus herramientas. A2A los conecta entre sí aunque sean de empresas distintas, usen otras bibliotecas y funcionen en otra nube. Una **agent card** (tarjeta de agente) es un JSON con lo que sabe hacer el agente, la dirección a la que hay que escribirle y cómo autenticarse. Para el descubrimiento público, A2A recomienda publicar la tarjeta en `/.well-known/agent-card.json`. También se puede encontrar en un registro o configurar su ubicación directamente.
+
+En A2A, el trabajo que un agente encarga a otro se llama tarea, y la conversación sobre ella puede durar varios turnos. El agente de transporte puede detenerse a pedir un dato que le falta, como la franja horaria de la recogida. También puede enviar el progreso en *streaming*, es decir, a medida que ocurre y sin esperar al final. Cuando termina, devuelve **artefactos**. Un artefacto es el producto de la tarea, como un documento, una imagen o unos datos estructurados (aquí, la confirmación de la recogida). Los sistemas de varios agentes son el tema del [módulo 8](#/modulo/varios-agentes).
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  La especificación de A2A está en su versión 1.0.0 y define tres formas de transporte: JSON-RPC 2.0, gRPC y HTTP+JSON (REST). El libro solo describe la primera, sobre HTTPS.
+  La especificación de A2A está en la versión 1.0.0. Define tres enlaces de protocolo (*protocol bindings*), las formas en que pueden viajar los mensajes: JSON-RPC 2.0 sobre HTTP, gRPC (el sistema de llamadas remotas que publicó Google) sobre HTTP/2 y HTTP+JSON al estilo REST. Un agente puede implementar uno o varios. En MCP, JSON-RPC es el formato de todos los mensajes y el transporte (stdio o Streamable HTTP) va aparte. En A2A, cada enlace fija el formato y el transporte.
 </Aside>
 
 <Quiz
   id="mcp-y-skills"
   questions={[
     {
-      question: 'Una empresa tiene 4 aplicaciones con un modelo dentro y quiere conectarlas a 6 servicios. ¿Cuántas integraciones a medida necesita sin un protocolo común, y cuántas piezas con MCP, contando el soporte de MCP de cada aplicación?',
+      question: 'Una empresa tiene 4 aplicaciones que usan un modelo y quiere conectarlas a 6 servicios. ¿Cuántas integraciones a medida necesita sin un protocolo común, y cuántas piezas con MCP, contando el soporte de MCP de cada aplicación?',
       options: [
-        { text: '24 sin protocolo y 10 con MCP.', correct: true, why: 'Sin protocolo, una integración por pareja: 4 × 6. Con MCP, el soporte del protocolo en cada aplicación y un servidor por servicio: 4 + 6.' },
-        { text: '10 sin protocolo y 24 con MCP.', why: 'Es al revés: MCP reduce las piezas, porque cada lado implementa el protocolo una sola vez.' },
-        { text: '24 sin protocolo y 6 con MCP.', why: 'Falta el soporte de MCP de cada aplicación: las cuatro tienen que hablar el protocolo.' },
+        { text: '24 sin protocolo y 10 con MCP.', correct: true, why: 'Sin protocolo hace falta una integración por pareja, 4 × 6. Con MCP, el soporte del protocolo en cada aplicación y un servidor por servicio, 4 + 6.' },
+        { text: '10 sin protocolo y 24 con MCP.', why: 'Es al revés. Con MCP, cada lado implementa el protocolo una sola vez, y las piezas se suman en lugar de multiplicarse.' },
+        { text: '24 sin protocolo y 6 con MCP.', why: 'Falta el soporte de MCP de las cuatro aplicaciones, que también tienen que hablar el protocolo.' },
         { text: '6 sin protocolo y 4 con MCP.', why: 'Sin protocolo, cada aplicación necesita su propia integración con cada servicio.' },
       ],
     },
     {
-      question: 'Un cliente MCP recibe {"jsonrpc": "2.0", "id": 7, "error": {"code": -32602, "message": "Unknown tool: seguir_envio"}}. ¿Qué es y quién tiene que actuar?',
+      question: 'El modelo ha pedido una herramienta llamada seguir_envio, el host ha enviado la llamada al servidor y el cliente MCP recibe esta respuesta: {"jsonrpc": "2.0", "id": 7, "error": {"code": -32602, "message": "Unknown tool: seguir_envio"}}. ¿Qué tipo de error es y quién tiene que actuar?',
       options: [
         { text: 'Un error de ejecución: el modelo lo leerá y se corregirá solo.', why: 'Los errores de ejecución van en result con isError: true. Este es un error JSON-RPC, y el modelo no ve nada de JSON-RPC.' },
         { text: 'Un error de protocolo: el host debe convertirlo en el resultado de la llamada.', correct: true, why: 'Lo recibe el cliente, pero la llamada del modelo necesita su resultado. El host lo convierte en un mensaje que dice que seguir_envio no existe, y el modelo puede elegir otra herramienta.' },
-        { text: 'Un error de versión: el cliente tiene que repetir la petición con otra revisión.', why: 'Ese es el código -32022. -32602 indica una herramienta desconocida o una petición mal formada.' },
+        { text: 'Un error de versión: el cliente tiene que repetir la petición con otra revisión.', why: 'El código de versión no soportada es -32022. -32602 señala parámetros inválidos, en este caso un nombre de herramienta desconocido.' },
         { text: 'Un error de protocolo: el cliente lo registra y el modelo no necesita saberlo.', why: 'La llamada del modelo necesita su resultado, como viste en el módulo 4. Si el host solo registra el error, el modelo no sabe que la herramienta no existe.' },
       ],
     },
     {
       question: 'Conectas un servidor MCP muy completo a un modelo pequeño que suele llamar mal a las herramientas. ¿Qué esperas?',
       options: [
-        { text: 'Que mejore, porque MCP corrige las llamadas antes de enviarlas al servidor.', why: 'MCP no corrige nada: transporta la llamada que el host le entrega.' },
-        { text: 'Que siga llamando mal: MCP no cambia cómo elige ni cómo escribe las llamadas.', correct: true, why: 'Es lo que subraya el libro: MCP estandariza la conexión entre el host y las herramientas, pero no sustituye la capacidad de tool calling del modelo.' },
-        { text: 'Que el modelo ya no necesite el parámetro tools, porque el servidor le habla directamente.', why: 'El modelo nunca habla con el servidor. El host convierte tools/list en el parámetro tools.' },
-        { text: 'Que el host tenga que pasar al formato por prompt del módulo 3.', why: 'MCP no cambia cómo habla el host con el modelo: si el modelo tiene tool calling nativo, se sigue usando.' },
+        { text: 'Que mejore, porque MCP corrige las llamadas antes de enviarlas al servidor.', why: 'MCP no corrige nada. Transporta la llamada que el host le entrega.' },
+        { text: 'Que siga llamando mal, porque MCP no cambia cómo elige ni cómo escribe las llamadas.', correct: true, why: 'Según Grootendorst y Alammar (2026), MCP estandariza cómo llegan las llamadas a las herramientas, pero elegir la herramienta y escribir bien la llamada sigue siendo trabajo del modelo.' },
+        { text: 'Que el modelo ya no necesite el parámetro tools, porque el servidor le habla directamente.', why: 'El modelo nunca habla con el servidor. El host convierte la respuesta de tools/list en el parámetro tools.' },
+        { text: 'Que el host tenga que pasar al formato de llamadas por prompt del módulo 3.', why: 'MCP no cambia cómo habla el host con el modelo. Si el modelo admite llamadas nativas a herramientas, el host las sigue usando.' },
       ],
     },
     {
       question: 'Tu agente atiende consultas de todo tipo, y pocas son devoluciones. Cada vez que un cliente quiere devolver un pedido, tienes que explicarle al agente el procedimiento: buscar el pedido, comprobar los 30 días, cotizar la recogida y, si el cliente está en las islas, aplicar otras reglas. Tienes otros veinte procedimientos como este y no quieres cargarlos en cada petición. ¿Qué usas?',
       options: [
         { text: 'Un servidor MCP con las herramientas de devoluciones.', why: 'MCP te da acceso a herramientas, pero no dice en qué orden usarlas ni con qué reglas.' },
-        { text: 'Una Skill con el procedimiento de devolución.', correct: true, why: 'Es conocimiento procedimental y recurrente: justo lo que guarda una Skill. Solo se carga cuando hay una devolución, y las reglas de las islas pueden ir en un archivo aparte que se lee solo cuando hacen falta.' },
+        { text: 'Una Skill con el procedimiento de devolución.', correct: true, why: 'Una Skill guarda conocimiento procedimental y recurrente como este. Solo se carga cuando hay una devolución, y las reglas de las islas pueden ir en un archivo aparte que se lee solo cuando hacen falta.' },
         { text: 'Añadir el procedimiento al prompt de sistema.', why: 'Funciona, pero ocupa contexto en cada petición, y la mayoría de las consultas no son devoluciones.' },
-        { text: 'Una herramienta más con una descripción muy larga.', why: 'La definición de una herramienta dice qué hace esa herramienta, y va entera en cada petición. El procedimiento que combina varias es otra cosa.' },
+        { text: 'Una herramienta más con una descripción muy larga.', why: 'La definición de una herramienta dice qué hace esa herramienta y va entera en cada petición. No es el sitio para un procedimiento que combina varias.' },
       ],
     },
     {
-      question: 'Tienes 40 Skills instaladas y en este turno se activa una cuyo cuerpo ocupa 3000 tokens. Con las cifras del libro, ¿cuántos tokens de Skills lleva la petición?',
+      question: 'Tienes 40 Skills instaladas y en este turno se activa una cuyo cuerpo ocupa 3000 tokens. Con la cifra de la especificación de Agent Skills, unos 100 tokens de metadatos por Skill, ¿cuántos tokens de Skills lleva la petición?',
       options: [
-        { text: 'Unos 3000.', why: 'Falta lo que siempre está: los metadatos de las 40 Skills.' },
+        { text: 'Unos 3000.', why: 'Faltan los metadatos de las 40 Skills, que van siempre.' },
         { text: 'Unos 4000.', why: 'Eso es lo que ocupan los metadatos sin ninguna Skill activa. Falta el cuerpo de la que se ha activado.' },
         { text: 'Unos 7000.', correct: true, why: '40 × 100 tokens de metadatos, más los 3000 del cuerpo activo.' },
         { text: 'Unos 124.000.', why: 'Eso sería cargar los cuerpos de todas, como si cada una ocupara 3000. La divulgación progresiva lo evita.' },
@@ -230,9 +269,9 @@ Los dos se complementan: cada agente puede usar sus servidores MCP para las herr
       question: 'El agente de atención al cliente de la tienda tiene que pedir al agente de una empresa de transporte que organice una recogida. Ese agente pregunta los datos que le faltan, informa del progreso y devuelve la confirmación cuando termina. ¿Qué protocolo encaja?',
       options: [
         { text: 'MCP, tratando al agente de transporte como un servidor de herramientas.', why: 'MCP conecta un agente con herramientas que ejecutan y devuelven un resultado. Aquí la otra parte conversa, pide datos y trabaja por su cuenta.' },
-        { text: 'A2A, porque al otro lado hay un agente.', correct: true, why: 'Es comunicación entre agentes, con descubrimiento por agent card, varios turnos y progreso en streaming: el caso para el que existe A2A, el complemento de MCP entre agentes.' },
-        { text: 'Una Skill de recogidas.', why: 'Una Skill enseña un procedimiento a tu agente; no lo comunica con otro agente.' },
-        { text: 'JSON-RPC sin más: los dos protocolos lo usan.', why: 'Que compartan formato de mensaje no hace que sean intercambiables: lo que importa es qué se describe y se descubre.' },
+        { text: 'A2A, porque al otro lado hay un agente.', correct: true, why: 'Es comunicación entre agentes, el caso para el que existe A2A. El tuyo encuentra al otro por su agent card, y la tarea admite varios turnos, progreso en streaming y un resultado final.' },
+        { text: 'Una Skill de recogidas.', why: 'Una Skill enseña un procedimiento a tu agente, pero no lo comunica con otro agente.' },
+        { text: 'JSON-RPC sin más: los dos protocolos lo usan.', why: 'JSON-RPC solo da el formato de los mensajes. No dice cómo se encuentra al otro agente ni cómo se sigue una tarea de varios turnos, y eso es lo que define A2A.' },
       ],
     },
   ]}
@@ -240,13 +279,31 @@ Los dos se complementan: cada agente puede usar sus servidores MCP para las herr
 
 <Sources
   items={[
-    { title: 'Model Context Protocol, revisión 2026-07-28', by: 'Especificación de MCP', url: 'https://modelcontextprotocol.io/specification/2026-07-28', note: 'Arquitectura, _meta y transportes.' },
-    { title: 'Tools', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/server/tools', note: 'tools/list, tools/call, errores de protocolo y de ejecución.' },
-    { title: 'Versioning and Compatibility', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning', note: 'Negociación por petición, error -32022 y convivencia con las revisiones con initialize.' },
+    { title: 'Introducing the Model Context Protocol', by: 'Anthropic, 2024', url: 'https://www.anthropic.com/news/model-context-protocol', note: 'El anuncio de MCP como estándar abierto, el 25 de noviembre de 2024, y el problema de las integraciones sueltas que quiere resolver.' },
+    { title: 'Donating the Model Context Protocol and establishing the Agentic AI Foundation', by: 'Anthropic, 2025b', url: 'https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation', note: 'La cesión de MCP a la Agentic AI Foundation, un fondo de la Linux Foundation, en diciembre de 2025.' },
+    { title: 'What is the Model Context Protocol (MCP)?', by: 'Documentación de MCP', url: 'https://modelcontextprotocol.io/docs/getting-started/intro', note: 'La comparación con un puerto USB-C y algunas de las aplicaciones que admiten MCP.' },
+    { title: 'Model Context Protocol, revisión 2026-07-28', by: 'Especificación de MCP', url: 'https://modelcontextprotocol.io/specification/2026-07-28', note: 'La portada de la especificación: las piezas del protocolo y las tres primitivas.' },
+    { title: 'Architecture', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/architecture', note: 'Qué hacen el host, cada cliente (uno por servidor) y los servidores.' },
+    { title: 'Overview (Base Protocol)', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/basic/index', note: 'Los mensajes JSON-RPC, los campos de _meta, el protocolo sin estado y el código -32602 para parámetros inválidos.' },
+    { title: 'Transports', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/basic/transports', note: 'Los dos transportes: stdio y Streamable HTTP.' },
+    { title: 'Tools', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/server/tools', note: 'tools/list y tools/call, la persona que puede denegar una llamada, el orden estable de la lista y los errores de protocolo y de ejecución.' },
+    { title: 'Resources', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/server/resources', note: 'Los recursos, que la aplicación decide añadir al contexto.' },
+    { title: 'Prompts', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/server/prompts', note: 'Las plantillas de prompt, que elige el usuario, por ejemplo como comandos que empiezan por /.' },
+    { title: 'Caching', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching', note: 'Los campos ttlMs y cacheScope, y en qué respuestas van.' },
+    { title: 'Versioning and Compatibility', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning', note: 'La versión en cada petición, el error -32022 y la convivencia con las revisiones que empiezan con initialize.' },
     { title: 'Key Changes', by: 'Especificación de MCP, 2026-07-28', url: 'https://modelcontextprotocol.io/specification/2026-07-28/changelog', note: 'Qué cambió respecto a la revisión 2025-11-25.' },
-    { title: 'Agent Skills Specification', by: 'agentskills.io', url: 'https://agentskills.io/specification', note: 'Formato de SKILL.md, reglas de name y description, y carga por capas.' },
-    { title: 'Agent Skills', by: 'Anthropic, documentación', url: 'https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview', note: 'Los tres niveles de carga y cómo se ejecutan los scripts.' },
-    { title: 'Agent2Agent (A2A) Protocol Specification', by: 'Proyecto A2A', url: 'https://a2a-protocol.org/latest/specification/', note: 'Agent card y transportes.' },
-    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro; el capítulo 5 trata MCP y Skills, y el 8, A2A.' },
+    { title: 'The 2026-07-28 Specification', by: 'Blog de MCP, 2026', url: 'https://blog.modelcontextprotocol.io/posts/2026-07-28/', note: 'El anuncio de la revisión: por qué se quitaron el handshake y las sesiones, y qué SDK oficiales la admiten.' },
+    { title: 'Introducing Agent Skills', by: 'Anthropic, 2025a', url: 'https://www.anthropic.com/news/skills', note: 'La presentación de las Skills, el 16 de octubre de 2025, con la nota del 18 de diciembre de 2025 que publica Agent Skills como estándar abierto.' },
+    { title: 'Agent Skills Specification', by: 'Agent Skills', url: 'https://agentskills.io/specification', note: 'El formato de SKILL.md, las reglas de name y description, y la carga por capas con sus cifras.' },
+    { title: 'Prompt caching', by: 'Anthropic, documentación, 2026', url: 'https://platform.claude.com/docs/en/build-with-claude/prompt-caching', note: 'Las definiciones de herramientas forman parte del prefijo de caché y deben coincidir exactamente para que la API las reutilice.' },
+    { title: 'How to add skills support to your agent', by: 'Agent Skills, 2026', url: 'https://agentskills.io/client-implementation/adding-skills-support', note: 'Guía para quien escribe un harness: dónde va el catálogo de Skills, cómo las activa el modelo y cómo puede activarlas el usuario.' },
+    { title: 'Quickstart', by: 'Agent Skills', url: 'https://agentskills.io/skill-creation/quickstart', note: 'Una Skill mínima y la carpeta .agents/skills/ en la que la busca Visual Studio Code.' },
+    { title: 'Agent Skills', by: 'Anthropic, documentación', url: 'https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview', note: 'Los tres niveles de carga, el entorno con bash en el que funcionan las Skills y cómo se ejecutan sus scripts.' },
+    { title: 'Handle tool calls', by: 'Anthropic, documentación', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls', note: 'El campo is_error de tool_result, que menciona el simulador.' },
+    { title: 'tiktoken: model.py', by: 'OpenAI, repositorio oficial', url: 'https://github.com/openai/tiktoken/blob/main/tiktoken/model.py', note: 'Qué modelos de OpenAI usan o200k_base, el tokenizador con el que se cuentan los tokens de la Skill de ejemplo.' },
+    { title: 'Announcing the Agent2Agent Protocol (A2A)', by: 'Google, 2025a', url: 'https://developers.googleblog.com/en/a2a-a-new-era-of-agent-interoperability/', note: 'La presentación de A2A, el 9 de abril de 2025, como complemento de MCP, también para tareas que duran horas.' },
+    { title: 'Google Cloud donates A2A to Linux Foundation', by: 'Google, 2025b', url: 'https://developers.googleblog.com/google-cloud-donates-a2a-to-linux-foundation', note: 'La cesión de A2A a la Linux Foundation, el 23 de junio de 2025.' },
+    { title: 'Agent2Agent (A2A) Protocol Specification', by: 'Proyecto A2A', url: 'https://a2a-protocol.org/latest/specification/', note: 'La versión 1.0.0: agent card, tareas, artefactos, streaming y enlaces de protocolo.' },
+    { title: 'An Illustrated Guide to AI Agents: Concepts and Code for Building Agents with LLMs, Tools, and Memory', by: 'Maarten Grootendorst y Jay Alammar, O’Reilly, 2026', url: 'https://www.oreilly.com/library/view/an-illustrated-guide/9798341662681/', note: 'De aquí vienen la cuenta de integraciones a medida frente a piezas con un protocolo común, la valoración de MCP como uno de los protocolos más populares de 2026, que MCP no sustituye la capacidad del modelo de llamar a herramientas, la diferencia entre qué hace una herramienta y cómo se hace un trabajo, la carga del cuerpo de una Skill como una herramienta más, cuándo dividir una Skill en archivos y el criterio para elegir entre herramienta, MCP y Skill.' },
   ]}
 />

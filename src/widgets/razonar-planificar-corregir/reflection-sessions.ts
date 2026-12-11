@@ -312,7 +312,7 @@ export function buildSelfRefine(): Array<ReflectionEvent> {
     {
       kind: 'end',
       tone: 'warn',
-      text: 'Self-Refine se para cuando la crítica dice STOP. El texto ha mejorado, pero el precio y el plazo siguen siendo los de Valencia: nada externo los ha comprobado.',
+      text: 'Self-Refine se para cuando la crítica dice STOP. El texto ha mejorado, pero el precio y el plazo siguen siendo los de Valencia, porque nada de fuera del modelo los ha comprobado.',
     },
   ]
 }
@@ -345,7 +345,7 @@ export function buildCritic(): Array<ReflectionEvent> {
     {
       kind: 'end',
       tone: 'ok',
-      text: 'CRITIC corrige el dato porque lo contrasta con algo de fuera del modelo: la herramienta de tarifas.',
+      text: 'CRITIC corrige el dato porque lo contrasta con la herramienta de tarifas, que está fuera del modelo.',
     },
   ]
 }

@@ -191,9 +191,9 @@ export function SpecialTokensLab() {
           </>
         ) : (
           <p className="text-ui text-fail">
-            encode lanza un error: «{result.error}». Rechaza cualquier token especial del texto, también los de tu
-            propia plantilla, así que la petición no llega a salir. Es seguro e inservible, y es lo que lleva a mucha
-            gente a escribir allowedSpecial: &apos;all&apos;.
+            encode lanza un error: «{result.error}». Rechaza cualquier token especial del texto, incluidos los de tu
+            propia plantilla. La petición no llega a salir. El modo bloquea la cadena, pero no permite montar el prompt.
+            Puede llevarte a usar allowedSpecial: &apos;all&apos;.
           </p>
         )}
       </div>

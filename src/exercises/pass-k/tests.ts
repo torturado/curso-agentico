@@ -58,7 +58,7 @@ export default defineExercise<PassK>({
       },
     },
     {
-      name: 'El ejemplo del libro: n = 100, c = 85, k = 2',
+      name: 'Con c = 85 de 100 y k = 2, pass@2 sube y pass^2 baja',
       run: (passK) => {
         // python3 -c "from math import comb; from fractions import Fraction as F; print(float(1 - F(comb(15, 2), comb(100, 2))))"  → 0.9787878787878788
         // python3 -c "from math import comb; print(comb(85, 2) / comb(100, 2))"      → 0.7212121212121212

@@ -8,29 +8,35 @@ import { AgentLoopSimulator } from '@/widgets/harness/AgentLoopSimulator'
 <Objectives
   items={[
     'Explicar qué hace el modelo y qué hace tu código en cada vuelta del bucle.',
-    'Mirar una traza y decir cuál de cinco fallos de harness la ha producido.',
-    'Escribir un bucle que siempre termina, contesta cada tool_call y convierte cualquier fallo en algo que el modelo puede leer.',
-    'Elegir entre ReAct por prompt y tool calling nativo según el modelo que uses.',
+    'Leer la trayectoria de un agente y reconocer cuál de cinco fallos del harness la ha producido.',
+    'Escribir un bucle que limita las llamadas al modelo y devuelve los resultados y errores de las herramientas.',
+    'Elegir entre ReAct por prompt y la llamada nativa según el modelo que uses.',
   ]}
 />
 
-En el módulo anterior viste que el modelo solo escribe la *intención* de llamar a una herramienta. Alguien tiene que leer esa intención, comprobarla, ejecutarla, guardar el resultado y volver a preguntar al modelo. Ese alguien es el **harness**: el código que rodea al modelo y lo convierte en agente.
+En el [módulo 3](#/modulo/llamadas-a-herramientas) viste que el modelo solo escribe la *intención* de llamar a una herramienta, con su nombre y sus argumentos, y que quien la ejecuta es tu código. Los tokens y el prompt de sistema, que también salen aquí, se explican en el [módulo 2](#/modulo/lo-que-ve-el-modelo).
 
-Claude Code, Codex CLI, Gemini CLI y OpenCode son harnesses de terminal. LangGraph, Smolagents y Pydantic AI son bibliotecas para escribir el tuyo. Cursor y Antigravity los meten en un editor. Por dentro, todos hacen lo mismo que vas a escribir en este módulo.
+El código que rodea al modelo y ejecuta esas llamadas es el **harness**. Le envía el historial (la lista de mensajes de la conversación) y lee las llamadas que escribe el modelo. Las comprueba, las ejecuta, guarda los resultados, se los devuelve en la petición siguiente y decide cuándo parar. El [módulo 1](#/modulo/que-es-un-agente) lo presentó como idea general, y en este lo escribes entero.
+
+Maarten Grootendorst y Jay Alammar, autores de la guía técnica *An Illustrated Guide to AI Agents* (O’Reilly, 2026), agrupan los harnesses existentes según cómo los usas. En la terminal funcionan Claude Code, Codex CLI, Gemini CLI y OpenCode. LangGraph, Smolagents y Pydantic AI son bibliotecas para escribir el tuyo, y Cursor y el IDE de Antigravity meten el agente dentro de un editor.
 
 <Aside kind="libro">
-  El libro llama harness a todo el código que implementa el comportamiento del agente alrededor del LLM, y sostiene que todos comparten el mismo andamiaje (modelo, memoria, herramientas) con distinto sabor. Su agente de ejemplo, TinyAgent, es un harness escrito desde cero en Python.
+  Llaman harness a todo el código que implementa el comportamiento del agente alrededor del modelo. Sostienen que todos los harnesses comparten las mismas piezas (modelo, memoria, herramientas) y solo varían en cómo las combinan. Un agente autónomo, para ellos, se reduce a un bucle que llama al modelo hasta que este decide parar. TinyAgent, su agente de ejemplo, es un harness escrito desde cero en Python.
 </Aside>
 
 ## Una vuelta del bucle
 
-Cada vuelta tiene cinco pasos. Solo el segundo lo hace el modelo.
+El **bucle del agente** repite tres cosas: llamar al modelo, ejecutar las herramientas que pida y devolverle los resultados. Termina cuando el modelo da una respuesta final o cuando se alcanza un límite. Cada vuelta del bucle es un **paso** y lleva una sola llamada al modelo. Un **turno** es todo lo que pasa entre un mensaje del usuario y la respuesta del agente, y puede ocupar varios pasos. En el asistente de envíos del curso, la pregunta «¿Cuánto me costaría enviar mi último pedido a Valencia?» ocupa tres. En el primero el modelo pide `buscar_ultimo_pedido`, en el segundo pide `cotizar_envio` con el peso que ha recibido y en el tercero escribe la respuesta. El simulador calcula 6,90 € y 2 días para ese trayecto.
 
-1. **Montar la petición.** El harness junta el prompt de sistema, las definiciones de herramientas y todo el historial, y lo envía.
-2. **Generar.** El modelo devuelve un mensaje `assistant`: texto, una o varias `tool_calls`, o ambas cosas.
-3. **Decidir si ha terminado.** Con tool calling nativo, una respuesta sin `tool_calls` es la respuesta final.
-4. **Ejecutar cada llamada.** Parsear `arguments`, validarlos, ejecutar la función y capturar cualquier error.
-5. **Devolver los resultados.** Un mensaje `tool` por llamada, con su `tool_call_id`, añadido al historial. Y vuelta al paso 1.
+El código y los ejemplos de este módulo usan Chat Completions de OpenAI. Su mensaje `assistant` lleva las llamadas en `tool_calls`, y cada resultado vuelve en un mensaje `tool` enlazado mediante `tool_call_id`. Esos nombres pertenecen a esa API. Responses API de OpenAI usa `function_call` y `function_call_output`. La Messages API de Anthropic usa `tool_use` y `tool_result`. El [módulo 3](#/modulo/llamadas-a-herramientas) muestra cómo se organiza cada formato. Un modelo con **llamada nativa** está entrenado para devolver las llamadas en esos campos de la API. Con un modelo sin llamada nativa, el harness puede pedir llamadas en texto y parsearlas, como hace ReAct (más abajo).
+
+Cada paso tiene cinco fases, y solo la segunda la hace el modelo:
+
+1. Montar la petición. El harness junta el prompt de sistema (las instrucciones fijas que van primero, con el rol `system`), las definiciones de las herramientas y todo el historial, y lo envía. Cada definición lleva el nombre de la herramienta, una descripción y un JSON Schema, la descripción formal de qué parámetros admite y de qué tipo es cada uno.
+2. Generar. El modelo devuelve un mensaje `assistant` con texto, con una o varias llamadas en `tool_calls`, o con ambas cosas.
+3. Decidir si ha terminado. En el ejemplo de Chat Completions, una respuesta sin `tool_calls` es la respuesta final. Cada API tiene su propio indicador de llamada, como viste en el [módulo 3](#/modulo/llamadas-a-herramientas).
+4. Ejecutar cada llamada. El harness parsea `arguments` (convierte el texto JSON en un objeto), lo valida contra el JSON Schema, ejecuta la función y captura cualquier error.
+5. Devolver los resultados. En Chat Completions, añade al historial un mensaje `tool` por llamada, con su `tool_call_id`, y vuelve a la fase 1. Para Responses API y Anthropic, usa los elementos y bloques que corresponden a cada formato, explicados en el [módulo 3](#/modulo/llamadas-a-herramientas).
 
 En código, el esqueleto cabe en una pantalla:
 
@@ -47,11 +53,15 @@ for (let step = 0; step < maxSteps; step += 1) {
 return { status: 'max_steps', answer: null }
 ```
 
-Parece poco, y lo es. Lo difícil no es escribirlo, sino no saltarse ninguna de sus guardas. Las vas a romper una a una.
+Los números de los comentarios son las fases de la lista. `model.chat` envuelve la llamada a Chat Completions. El prompt de sistema va como primer mensaje de `history`, pero las definiciones de herramientas no están ahí. `model.chat` las añade en el parámetro `tools`. `runTool` busca la herramienta por su nombre, parsea y valida los argumentos, la ejecuta y devuelve siempre un texto, también cuando algo falla. En la fase 3, el bucle comprueba que `tool_calls` tenga elementos y no solo que el campo exista. Algún servidor envía `"tool_calls": []` en una respuesta final, como muestra este [informe de error de vLLM](https://github.com/vllm-project/vllm/issues/44104).
+
+El esqueleto tiene cinco **guardas**, comprobaciones que el harness hace siempre, diga lo que diga el modelo. La primera es el `for` con `maxSteps`, que limita el número de llamadas al modelo. La segunda y la tercera están dentro de `runTool`, que valida los argumentos y convierte cualquier excepción en un texto para el modelo. La cuarta es el `push` del mensaje `tool`, que devuelve cada resultado con su id. La quinta conserva en `history` los mensajes de los turnos anteriores y añade el nuevo turno antes de llamar al modelo. En el simulador de más abajo puedes desactivar cada guarda.
+
+Junto al mensaje, Chat Completions devuelve un campo `finish_reason` con el motivo por el que el modelo dejó de generar. Vale `stop` si llegó a un final natural, `tool_calls` si pidió herramientas y `length` si agotó el máximo de tokens de salida fijado en la petición. Los tokens son los trozos de texto con los que trabaja el modelo. Una respuesta con `length` está cortada aunque no traiga `tool_calls`. Para caber en una pantalla, el esqueleto no mira `finish_reason` y tomaría esa respuesta cortada por la final. En producción, el harness tiene que tratarla como un error.
 
 <Predict
   id="harness-sin-resultado"
-  question="Un harness añade al historial el mensaje assistant con la tool_call y ejecuta la herramienta, pero no añade el mensaje tool con el resultado. ¿Qué pasa cuando vuelve a llamar al modelo a través de la API de Chat Completions de OpenAI, con un modelo que admite herramientas en ella?"
+  question="Un harness añade al historial el mensaje assistant con la llamada y ejecuta la herramienta, pero olvida añadir el mensaje tool con el resultado. ¿Qué pasa en la siguiente petición a la API de Chat Completions de OpenAI?"
   options={[
     'El modelo pide otra vez la misma herramienta, y así sin fin.',
     'El modelo se inventa el resultado y responde.',
@@ -60,22 +70,31 @@ Parece poco, y lo es. Lo difícil no es escribirlo, sino no saltarse ninguna de 
   ]}
   answer={2}
 >
-  La API de OpenAI comprueba que cada `tool_call` del asistente tenga su mensaje `tool` con el mismo `tool_call_id` antes de que la conversación siga, y rechaza la petición si falta. Anthropic aplica la misma regla a sus bloques `tool_use` y `tool_result`. No todos los servidores compatibles hacen esa comprobación (vLLM, por ejemplo, no la hace), y con un modelo sin tool calling nativo no la hace nadie. En esos casos, lo habitual es que el modelo, al no ver resultado, repita la llamada. Lo que nunca ocurre es que recuerde el resultado por su cuenta: el modelo no guarda nada entre llamadas.
+  Chat Completions de OpenAI comprueba que cada llamada del mensaje `assistant` tenga detrás su mensaje `tool` con el mismo `tool_call_id`. Si falta alguno, responde con un error 400. Anthropic también exige que cada bloque `tool_use` reciba su bloque `tool_result` asociado, con `tool_use_id`. Como la petición no llega al modelo, este no puede repetir la llamada ni inventarse un resultado. Algunos servidores compatibles con Chat Completions no validan las llamadas pendientes y dejan pasar la petición; entonces el modelo no ve el resultado y puede repetir la llamada. Con un formato por prompt no hay ids que emparejar, y el harness debe devolver la observación como mensaje `user`. El modelo no conserva resultados entre peticiones: cada una es independiente.
 </Predict>
 
 ## El simulador
 
-El agente atiende a un cliente que pregunta cuánto le cuesta enviar su último pedido. Tiene dos herramientas, `buscar_ultimo_pedido` y `cotizar_envio`, y el usuario hace dos preguntas seguidas. El modelo está guionizado: es una función de los mensajes que recibe, así que reacciona a lo que haga tu harness igual que reaccionaría uno real, pero siempre de la misma forma.
+El simulador ejecuta el asistente de envíos con un harness que puedes romper. El cliente C-1042 pregunta cuánto le cuesta enviar su último pedido a Valencia y, después, «¿Y si lo envío a Bilbao?». El agente tiene dos herramientas. `buscar_ultimo_pedido` devuelve el pedido P-88213 con su peso (2,4 kg) y el almacén de origen (Zaragoza), y `cotizar_envio` calcula el precio y el plazo entre dos ciudades. El modelo es un guion que decide cada respuesta solo a partir de los mensajes que recibe. Reacciona a lo que haga tu harness y, ante los mismos mensajes, responde siempre lo mismo.
 
-Fíjate en un detalle del guion: la primera vez, el modelo escribe el peso como `"2,4 kg"`, en texto y con coma decimal, que es como lo escribiría alguien en España. Es el tipo de error que los modelos reales cometen a diario.
+El guion trae un error de formato. La primera vez que llama a `cotizar_envio`, el modelo escribe el argumento `peso_kg` como el texto `"2,4 kg"`, con coma decimal y unidad, como lo escribiría cualquiera en España. Para el JSON Schema de la herramienta, que pide un número (`2.4`), esa llamada no es válida. Lo que pase después depende de tu harness.
 
-<Figure caption="Recorre primero la traza con el harness correcto. Después apaga un interruptor cada vez, empezando por «Validar argumentos», y mira la pestaña «Lo que recibe el modelo» en el paso donde algo cambia. La captura de excepciones solo se nota con la validación apagada: con ella encendida, el error se detiene antes de llegar a la herramienta. Los tokens se cuentan con el tokenizador o200k_base sobre el JSON enviado.">
+Una **trayectoria** es la secuencia completa de mensajes, llamadas y resultados de una ejecución. La pestaña «Traza» la muestra entera. La pestaña «Lo que recibe el modelo» enseña solo los mensajes de la última petición, que son todo lo que el modelo sabe en ese momento. Avanza evento a evento con «Siguiente», o de golpe con «Hasta el final», y prueba en este orden:
+
+1. Con el harness correcto, recorre los dos turnos. El primero termina en cuatro pasos (el validador rechaza `"2,4 kg"` y el modelo corrige el peso) y el segundo, en dos.
+2. Apaga «Validar argumentos con JSON Schema». El texto llega a la herramienta y la hace fallar. El harness captura el error, y el modelo corrige igual.
+3. Con la validación apagada, apaga también «Capturar excepciones de las herramientas». Ahora el mismo error tumba el harness. Con la validación encendida no lo verías. El error se queda en el validador y nunca llega a la herramienta.
+4. Pulsa «Harness correcto» y apaga «Añadir cada resultado al historial». La API rechaza la segunda petición.
+5. Vuelve al harness correcto y apaga «Conservar la conversación entre turnos». La pregunta sobre Bilbao llega sin el pedido.
+6. Vuelve al harness correcto y enciende «El servicio de tarifas está caído». Este interruptor simula un fallo ajeno al harness. Con él encendido, `cotizar_envio` responde siempre con un error 503. El límite de pasos, que con el servicio funcionando nunca llega a actuar, corta ahora el turno a los seis pasos. Apaga entonces «Limitar a 6 pasos por turno» y el modelo insiste hasta que el simulador para el bucle a las 20 llamadas.
+
+<Figure caption="El contador suma, de forma aproximada, los tokens de todas las peticiones al modelo. Cuenta el JSON de cada petición (mensajes y definiciones de herramientas) con o200k_base, el tokenizador de GPT-4o y GPT-5 de OpenAI. Deja fuera la plantilla de chat con la que cada modelo envuelve los mensajes (módulo 2).">
   <AgentLoopSimulator />
 </Figure>
 
 ## Cinco guardas que el harness no puede saltarse
 
-Cada interruptor del simulador es una guarda. Cuando falta una, la traza deja una firma reconocible. Aprender esas firmas es lo que te permite depurar un agente leyendo su trayectoria en vez de retocar el prompt a ciegas.
+Los cinco primeros interruptores del simulador son las cinco guardas del esqueleto. Cuando quitas una, la trayectoria deja una **firma**, un patrón reconocible que delata cuál falta. Leyendo esas firmas depuras un agente a partir de lo que hizo, sin retocar el prompt a ciegas.
 
 <Predict
   id="harness-quien-para"
@@ -88,126 +107,132 @@ Cada interruptor del simulador es una guarda. Cuando falta una, la traza deja un
   ]}
   answer={1}
 >
-  Un buen modelo suele rendirse tras dos o tres errores, y una instrucción en el prompt o un error claro le ayudan a hacerlo, pero «suele» no es una garantía: las dos cosas son información para el modelo, y el modelo puede insistir. Reintentar dentro de la herramienta solo alarga cada paso: si el servicio sigue caído, el modelo recibe el mismo error y puede volver a llamar. El harness es el único que puede asegurarlo, con un límite de pasos y, en producción, también de tokens y de tiempo. Activa «El servicio de tarifas está caído» y apaga el límite en el simulador: el modelo guionizado insiste, como haría uno real en un mal día.
+  Una instrucción en el prompt de sistema y un error claro ayudan a que el modelo se rinda, pero los dos son información que el modelo puede ignorar. Reintentar dentro de la herramienta solo alarga cada paso. Si el servicio sigue caído, el modelo recibe el mismo error y puede volver a llamar. En el simulador, con el servicio caído y sin límite de pasos, el modelo guionizado insiste hasta que el simulador lo corta.
 </Predict>
 
 ### 1. Un límite de pasos
 
-Sin `max_steps`, un modelo que insiste en una herramienta caída repite la llamada indefinidamente y cada vuelta reenvía todo el historial. El límite no es una sugerencia para el modelo: es una garantía del harness. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`) para que quien llamó sepa que no hay respuesta, en vez de recibir un silencio.
+El **límite de pasos** (`max_steps` en el código) es el número máximo de llamadas al modelo en un turno. Sin él, un modelo que insiste en una herramienta caída repite la llamada indefinidamente, y cada vuelta reenvía todo el historial. Esa repetición es la firma de un bucle sin límite. En la trayectoria aparece la misma llamada con los mismos argumentos, paso tras paso, y cada petición lleva más tokens que la anterior.
 
-**Firma en la traza:** la misma `tool_call` repetida con los mismos argumentos y el número de tokens enviados creciendo en cada paso.
+El límite lo aplica tu código, y se cumple aunque el modelo quiera seguir. Cuando se alcanza, el resultado tiene que decirlo (`status: 'max_steps'`). TinyAgent, el agente de Grootendorst y Alammar (2026), se detiene a los diez pasos si no le dices otra cifra y devuelve un aviso de que no ha terminado. Si una llamada al modelo o a una herramienta queda pendiente, el bucle se queda en el `await`. Para terminar dentro de un plazo, fija un tiempo máximo para el turno y limita cada espera al tiempo que quede. Cuando se agote, cancela la operación si lo admite.
 
 ### 2. Validar los argumentos
 
-`arguments` llega como texto JSON escrito por el modelo. Puede ser JSON inválido, puede faltar un campo o puede traer `"2,4 kg"` donde el esquema pide un número. Valida contra el JSON Schema de la herramienta con una biblioteca (Ajv en JavaScript, jsonschema o Pydantic en Python), nunca con expresiones regulares. Si falla, no ejecutes nada y devuelve un error que diga qué campo está mal: es la información que el modelo necesita para corregirse en el paso siguiente.
+`arguments` llega como texto JSON escrito por el modelo. La referencia de Chat Completions avisa de que el modelo no siempre escribe JSON válido y de que puede inventarse parámetros que la definición no incluye. También puede faltar un campo obligatorio, o llegar `"2,4 kg"` donde el esquema pide un número.
 
-**Firma en la traza:** sin validación, el error aparece *dentro* de la herramienta, con un mensaje de JavaScript (`toFixed is not a function`) que el modelo entiende peor que «peso_kg debe ser de tipo number».
+Parsea el texto y valida el objeto contra el JSON Schema de la herramienta con una biblioteca hecha para eso. En JavaScript está Ajv, la que usa el simulador, y en Python, jsonschema o Pydantic. Grootendorst y Alammar (2026) desaconsejan las expresiones regulares y la extracción a mano de trozos del texto. Las dos se rompen en cuanto la llamada cambia un poco de estructura o el JSON se complica. Si la validación falla, no ejecutes nada y devuelve un error que diga qué campo está mal, para que el modelo corrija la llamada en su siguiente paso.
+
+Sin validación, el error aparece *dentro* de la herramienta, y esa es su firma. La herramienta `cotizar_envio` del simulador está escrita en JavaScript y llama a `kg.toFixed(1)` para escribir el peso con un decimal. Un texto como `"2,4 kg"` no tiene ese método, y JavaScript lanza `TypeError: kg.toFixed is not a function`. Ese mensaje le dice al modelo mucho menos que el del validador, `peso_kg debe ser de tipo number`.
 
 ### 3. Capturar las excepciones
 
-Las herramientas fallan: timeouts, permisos, bugs. Si la excepción sube hasta el bucle, el proceso del agente se cae, el usuario no recibe nada y pierdes la trayectoria. Captura todo lo que lance una herramienta y conviértelo en un mensaje `tool` con el error.
+Una herramienta falla cuando un servicio tarda demasiado, cuando le falta un permiso o cuando tiene un error de programación. Si la excepción sube hasta el bucle, el proceso del agente se cae. El usuario no recibe nada y pierdes la trayectoria. La firma de este fallo es una ejecución que termina en mitad de un paso, justo después de una herramienta y sin respuesta final.
 
-**Firma en la traza:** la ejecución termina en mitad de un paso, justo después de una herramienta, sin respuesta final.
+Captura todo lo que lance una herramienta y conviértelo en un mensaje `tool` con el error, para que el modelo lo lea y decida qué hacer. En la API de Anthropic, el campo `is_error: true` del bloque `tool_result` marca que la herramienta ha fallado o que la llamada no era válida.
 
 ### 4. Devolver cada resultado con su `tool_call_id`
 
-El modelo no ve lo que ejecutas. Solo sabe lo que pasó si añades un mensaje `tool` por cada llamada, con el mismo `tool_call_id`, y en el mismo orden. Si una respuesta trae varias `tool_calls`, contéstalas todas antes de volver al modelo.
+El modelo no ve lo que ejecutas. Solo sabe lo que pasó si añades un resultado por cada llamada. En Chat Completions, cada resultado es un mensaje `tool` con su `tool_call_id`. Si una respuesta trae varias `tool_calls`, contéstalas todas antes de volver a llamar al modelo. En Anthropic, cada bloque `tool_result` responde a los bloques `tool_use`. Responses API usa elementos `function_call_output`. El [módulo 3](#/modulo/llamadas-a-herramientas) compara estos formatos. Devuelve los resultados en el orden de las llamadas para que la trayectoria se lea de forma ordenada. El ejercicio de este módulo comprueba que cada resultado conserva el id de su llamada y que respondes a todas antes de volver al modelo.
 
-**Firma en la traza:** un 400 de la API de OpenAI o de Anthropic, o, con servidores que no lo comprueban y con modelos sin tool calling nativo, la misma llamada repetida porque el modelo no ve su resultado.
+El resultado ante una llamada pendiente depende del formato y del servidor. OpenAI y Anthropic rechazan la petición con un error 400. Para servir modelos de pesos abiertos, que puedes descargar y ejecutar en tus máquinas, vLLM ofrece una API compatible con Chat Completions. Algunos servidores no comprueban que todas las llamadas tengan resultado y aceptan la petición. El modelo entonces no ve la respuesta de la herramienta y puede repetirla. En un formato por prompt no existen ids que emparejar. El harness devuelve la observación como mensaje `user`.
 
 ### 5. Reenviar la conversación
 
-El modelo no tiene memoria. Cada petición es independiente y lo único que sabe es lo que va en ella. Si tu harness crea una lista de mensajes nueva para cada pregunta del usuario, la segunda pregunta («¿Y si lo envío a Bilbao?») llega sin el pedido, sin el almacén y sin el peso.
+El modelo no tiene memoria entre peticiones y solo sabe lo que va en cada una. Si tu harness crea una lista de mensajes nueva para cada pregunta, la segunda («¿Y si lo envío a Bilbao?») llega sin el pedido P-88213, sin su peso y sin el almacén de Zaragoza. En la trayectoria se ve un modelo que pregunta por datos que el usuario ya dio, o que vuelve a buscarlos con herramientas.
 
-**Firma en la traza:** el modelo pregunta por datos que el usuario ya dio, o los vuelve a buscar con herramientas.
+Algunas APIs guardan el historial por ti. La Responses API de OpenAI organiza la respuesta en elementos y permite enlazarla con la anterior. El [módulo 3](#/modulo/llamadas-a-herramientas) la compara con Chat Completions. Puedes enviar `previous_response_id`, el id de la respuesta anterior, en lugar del historial, y la API recupera el resto de la conversación. El modelo sigue sin recordar nada, y todos los tokens anteriores de la cadena se facturan como entrada.
 
 <Aside kind="propia">
-  Reenviar todo tiene un coste: el paso *n* envía de nuevo todos los anteriores, así que los tokens de entrada acumulados crecen más rápido que el número de pasos. Mira el contador del simulador con el servicio caído y sin límite. La caché de prefijo, que verás en el módulo 5, es lo que hace asumible ese coste, y solo funciona si el historial se añade por el final y nunca se reescribe.
+  Reenviar todo cuesta tokens. El paso *n* envía otra vez todo lo de los pasos anteriores, y el total enviado crece más deprisa que el número de pasos. Con el servicio de tarifas caído, el simulador se detiene en el primer turno. Envía unos 3500 tokens con el límite de seis pasos. Si lo desactivas, corta tras 20 llamadas y envía unos 26.600 tokens en ese mismo turno. La caché de prefijo, que verás en el [módulo 5](#/modulo/memoria-y-contexto), reduce el cálculo repetido. El proveedor reutiliza el cálculo del principio del prompt cuando coincide con el de una petición anterior. Solo aprovecha la parte que no ha cambiado. Los tokens se siguen enviando y contando, pero los que salen de la caché se procesan más deprisa y se cobran más baratos. Para sacarle partido, el historial tiene que crecer por el final, sin reescribir lo anterior. Cuando recortes o resumas el historial, también en el módulo 5, la caché valdrá solo hasta el primer mensaje que cambie.
 </Aside>
 
 ## De dónde viene el bucle: ReAct
 
-El patrón tiene nombre. **ReAct** (Yao y otros, 2022) intercala razonamiento y acción: el modelo escribe un *Thought*, después una *Action*, recibe una *Observation* y repite hasta dar la respuesta. Antes de que los modelos se entrenaran para llamar a herramientas, todo esto se hacía con un prompt y un formato de texto que el harness parseaba:
+El bucle de este módulo tiene un antecedente, **ReAct** (Yao y otros, 2022), que intercala razonamiento y acción. El modelo escribe un *Thought* (pensamiento) y después una *Action* (acción), recibe una *Observation* y repite hasta dar la respuesta. Una **observación** es el resultado de una acción, tal como vuelve al modelo.
+
+Como ReAct es anterior a los modelos entrenados para llamar a herramientas, todo se hacía con un prompt y un formato de texto que el harness parseaba. En el artículo original, las acciones eran órdenes como `Search[entidad]` o `Finish[respuesta]`. El código detenía al modelo con una **secuencia de parada**, un texto que se pasa a la API para que corte la generación en cuanto el modelo lo escriba. En ReAct era el principio de la línea `Observation`. Después, el código ejecutaba la acción y añadía la observación al final del prompt.
+
+Grootendorst y Alammar (2026) adaptan ReAct a modelos de chat en su TinyAgent. Allí la acción es un JSON con el nombre de la herramienta y sus argumentos en `kwargs` (de *keyword arguments*, como llama Python a los argumentos con nombre). Con ese formato, la primera respuesta del asistente de envíos sería esta:
 
 ```text
 Thought: Necesito el peso del pedido antes de cotizar.
 Action: {"tool": "buscar_ultimo_pedido", "kwargs": {"cliente_id": "C-1042"}}
 ```
 
-El harness cortaba la generación ahí, ejecutaba la acción y añadía un mensaje de usuario con `Observation: {...}`. Ese modo sigue siendo útil con modelos que no tienen tool calling nativo, y tiene sus propias reglas:
+Una secuencia de parada en `Observation:`, como la del código original de ReAct, corta la generación ahí. El harness ejecuta `buscar_ultimo_pedido` y añade al historial un mensaje de rol `user` con `Observation:` y el resultado. Este modo sigue siendo útil con modelos que no tienen llamada nativa. En el prompt de ReAct de TinyAgent, Grootendorst y Alammar fijan cuatro reglas:
 
-- Un *Thought* y una *Action* por turno, ni más ni menos.
-- El modelo nunca escribe su propia *Observation*. Si lo hace, se la está inventando. Corta la generación con una secuencia de parada antes de que pueda hacerlo.
-- La respuesta final sale por una herramienta `final_answer`, para que terminar sea una acción explícita y parseable.
-- La observación vuelve como mensaje `user`, porque un modelo sin entrenamiento de herramientas no sabe qué es el rol `tool`.
+- Cada respuesta del modelo trae un *Thought* y una *Action*, ni más ni menos.
+- El modelo nunca escribe su propia *Observation*. Si lo hace, se la está inventando.
+- Solo se termina con una acción que llama a la herramienta `final_answer`, con la respuesta en sus argumentos. Así terminar es una acción explícita que el harness puede parsear.
+- La observación vuelve en un mensaje `user`. El rol `tool` solo lo entienden los modelos entrenados para la llamada nativa.
 
-Con un modelo que sí tiene tool calling nativo, como todos los modelos actuales de las grandes APIs y los abiertos recientes (Qwen3.8, Qwen4, gpt-oss), **quita el prompt de ReAct**. El razonamiento va en los tokens de pensamiento del modelo, las acciones en `tool_calls`, los resultados en mensajes `tool`, y una respuesta sin llamadas es el final.
+Con un modelo que sí tiene llamada nativa, quita el prompt de ReAct. GPT-6.2 y Claude, a través de las APIs de OpenAI y Anthropic, y modelos de pesos abiertos como gpt-oss o Qwen3.8 pueden llamar a herramientas con su formato nativo. Chat Completions usa `tool_calls` y mensajes `tool`. Responses API usa `function_call` y `function_call_output`. Anthropic usa `tool_use` y `tool_result`. El [módulo 3](#/modulo/llamadas-a-herramientas) detalla esos formatos. Un modelo de razonamiento ([módulo 6](#/modulo/razonar-planificar-corregir)) razona antes de responder, y ese razonamiento hace el papel del *Thought* de ReAct. La diferencia es que la API no siempre te lo devuelve como texto: según el proveedor, recibes un resumen o nada. Un modelo que no razona puede escribir una frase junto a la llamada, como en el simulador, o llamar sin más.
 
 <Aside kind="libro">
-  El libro recomienda tool calling nativo siempre que el modelo lo tenga, porque los modelos entrenados para ello son más estables y generalizan mejor que los que siguen un formato pedido por prompt.
+  Recomiendan la llamada nativa siempre que el modelo la tenga. Los modelos entrenados para llamar a herramientas tienden a ser más estables y a generalizar mejor que los que siguen un formato pedido por prompt. Con uno de ellos, cada parte del ciclo de ReAct tiene ya su sitio en la respuesta y el prompt de ReAct sobra.
 </Aside>
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  Con GPT-6.2 Astra y GPT-6.2 Sol (`gpt-6.2-astra`, `gpt-6.2-sol`), OpenAI exige la Responses API para llamar a herramientas. Ahí la llamada llega como un elemento `function_call` con `call_id`, y el resultado se devuelve como `function_call_output` con el mismo `call_id`. Anthropic usa bloques `tool_use` y `tool_result` con `tool_use_id`. Cambian los nombres; el bucle y sus cinco guardas son los mismos.
+  Con GPT-6.2 Astra y GPT-6.2 Sol (`gpt-6.2-astra`, `gpt-6.2-sol`), OpenAI exige la Responses API para llamar a herramientas. Allí la llamada llega como un elemento `function_call` con un `call_id`, y el resultado se devuelve como un elemento `function_call_output` con el mismo `call_id`. La guía [Function calling de OpenAI](https://developers.openai.com/api/docs/guides/function-calling) indica que, con modelos de razonamiento, se devuelvan también los elementos de razonamiento recibidos. Anthropic usa bloques `tool_use` y `tool_result` enlazados por `tool_use_id`. El bucle mantiene las mismas cinco guardas, aunque los campos cambian según la API.
 </Aside>
 
-## La trayectoria es tu depurador
+## Guardar y leer la trayectoria
 
-Guarda cada paso completo: lo que se envió, lo que respondió el modelo, qué herramienta se ejecutó con qué argumentos, qué devolvió y cuántos tokens costó. Cuando un agente falle, lee esa trayectoria antes de tocar el prompt. Casi siempre encontrarás una de las cinco firmas de arriba, y casi nunca se arreglan en el prompt.
+Guarda cada paso completo: lo que se envió, lo que respondió el modelo, qué herramienta se ejecutó con qué argumentos, qué devolvió y cuántos tokens costó. Cuando un agente falle, lee esa trayectoria antes de tocar el prompt. Las cinco firmas de arriba son fallos del harness, y ninguna se arregla cambiando el prompt.
 
-Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 vas a recortar y resumir el historial para que quepa en la ventana; la trayectoria completa tiene que sobrevivir a ese recorte.
+Guarda esa trayectoria cruda aparte de lo que envías al modelo. En el [módulo 5](#/modulo/memoria-y-contexto) vas a recortar y resumir el historial para que quepa en la ventana de contexto, el máximo de tokens que el modelo puede leer y escribir en una llamada. La trayectoria completa tiene que sobrevivir a ese recorte. Grootendorst y Alammar (2026) insisten en separar las dos cosas. El historial que recibe el modelo lo procesas y lo recortas. La trayectoria es el registro intacto con el que depuras.
 
 <Exercise id="bucle-del-agente" title="Ejercicio: arregla el bucle">
-  El código inicial funciona en el caso feliz: pide al modelo, ejecuta y repite. Tiene varios de los fallos que acabas de ver, y alguno más. Ejecuta los tests, lee qué falla y corrígelo hasta que pasen todos.
+  El código de partida llama al modelo, ejecuta las herramientas y repite. Funciona mientras todo sale bien. Tiene varios de los fallos que acabas de ver, y alguno más. Ejecuta los tests, lee qué falla y corrígelo hasta que pasen todos.
 
-  `runAgent` recibe `model.chat(messages)`, que devuelve un mensaje `assistant`; `tools`, un objeto con funciones por nombre que pueden ser `async` y pueden lanzar errores; `messages`, el historial inicial, y `maxSteps`. Devuelve `status` (`'completed'` o `'max_steps'`), `answer` y el historial completo en `messages`.
+  `runAgent` recibe un objeto con cuatro campos. `model` es un objeto con un método `chat(messages)` que devuelve un mensaje `assistant`. `tools` asocia cada nombre de herramienta a su función. Esas funciones pueden ser `async` y pueden lanzar errores. `messages` es el historial inicial y `maxSteps`, el máximo de llamadas al modelo. `runAgent` devuelve `status` (`'completed'` o `'max_steps'`), `answer` y el historial completo en `messages`.
 </Exercise>
 
 <Quiz
   id="el-harness"
   questions={[
     {
-      question: 'En una traza, el modelo llama tres veces seguidas a buscar_ultimo_pedido con los mismos argumentos, y las peticiones al modelo no contienen ningún resultado de herramienta: ni mensajes tool ni observaciones. El modelo no tiene tool calling nativo. ¿Qué guarda falta?',
+      question: 'En una trayectoria, el modelo llama tres veces seguidas a buscar_ultimo_pedido con los mismos argumentos. Las peticiones al modelo no contienen ningún resultado de herramienta, ni en mensajes tool ni como observaciones. El modelo no tiene llamada nativa. ¿Qué guarda falta?',
       options: [
         { text: 'El límite de pasos.', why: 'El límite acabaría cortando la repetición, pero no es lo que la provoca. Sin resultados en el historial, el modelo nunca ve lo que devolvió la herramienta.' },
-        { text: 'Devolver cada resultado al historial.', correct: true, why: 'El modelo repite la llamada porque no ve su resultado. Sin tool calling nativo, el resultado vuelve como una observación en un mensaje user; aquí no vuelve de ninguna forma. Con la API de OpenAI o la de Anthropic y tool calling nativo verías un 400.' },
+        { text: 'Devolver cada resultado al historial.', correct: true, why: 'El modelo repite la llamada porque no ve su resultado. Sin llamada nativa, el resultado vuelve como una observación en un mensaje user, y aquí no vuelve de ninguna forma. Con llamada nativa y la API de OpenAI o la de Anthropic, verías un error 400.' },
         { text: 'La validación de argumentos.', why: 'Los argumentos son correctos y la herramienta se ejecuta. El problema está después.' },
-        { text: 'Reenviar la conversación entre turnos.', why: 'Eso afecta a preguntas posteriores del usuario, no a la repetición dentro de un mismo turno.' },
+        { text: 'Reenviar la conversación entre turnos.', why: 'Esa guarda afecta a las preguntas posteriores del usuario. Aquí la repetición ocurre dentro de un mismo turno.' },
       ],
     },
     {
-      question: '¿Cuándo termina un turno en un harness con tool calling nativo?',
+      question: 'En Chat Completions de OpenAI, ¿cuándo termina un turno si el modelo usa llamada nativa?',
       options: [
-        { text: 'Cuando el modelo llama a una herramienta final_answer.', why: 'Esa es la convención de ReAct por prompt. Con tool calling nativo no hace falta una herramienta especial.' },
-        { text: 'Cuando la respuesta no trae tool_calls.', correct: true, why: 'Una respuesta sin llamadas es la respuesta final. La otra salida es el límite de pasos, y entonces el resultado tiene que decir que el turno no se completó.' },
-        { text: 'Cuando el modelo escribe «Respuesta final:» en el texto.', why: 'Parsear frases del texto es frágil y el modelo puede escribirla en mitad de un razonamiento.' },
-        { text: 'Cuando finish_reason es "length".', why: '"length" significa que la respuesta se cortó por el límite de tokens de salida: es un error que hay que tratar, no un final correcto.' },
+        { text: 'Cuando el modelo llama a una herramienta final_answer.', why: 'Esa es la convención del ReAct por prompt. Con llamada nativa no hace falta una herramienta especial.' },
+        { text: 'Cuando la respuesta no trae tool_calls.', correct: true, why: 'En Chat Completions, una respuesta sin llamadas es la respuesta final. La otra salida es el límite de pasos, y entonces el resultado tiene que decir que el turno no se completó.' },
+        { text: 'Cuando el modelo escribe «Respuesta final:» en el texto.', why: 'Parsear frases del texto es frágil, y el modelo puede escribir esa frase en mitad de un razonamiento.' },
+        { text: 'Cuando finish_reason vale «length».', why: '«length» significa que la respuesta se cortó al llegar al máximo de tokens de salida. Es una respuesta incompleta, y el harness tiene que tratarla como un error.' },
       ],
     },
     {
-      question: 'Una herramienta lanza una excepción porque recibe "2,4 kg" en un campo numérico. ¿Qué debe hacer el harness?',
+      question: 'Una herramienta lanza una excepción porque recibe «2,4 kg» en un campo numérico. ¿Qué debe hacer el harness?',
       options: [
         { text: 'Dejar que la excepción suba para que quede en el log.', why: 'El proceso se cae, el usuario no recibe nada y el modelo no tiene ocasión de corregirse.' },
         { text: 'Reintentar la misma llamada hasta que funcione.', why: 'Con los mismos argumentos fallará igual. Quien puede corregirlos es el modelo, si ve el error.' },
-        { text: 'Devolver el error al modelo en un mensaje tool y seguir.', correct: true, why: 'Así el modelo puede corregir la llamada en el paso siguiente. Mejor aún, valida el esquema antes de ejecutar: evita ejecutar con datos malos y da un mensaje más claro. Capturar excepciones cubre lo que la validación no puede prever.' },
+        { text: 'Devolver el error al modelo en un mensaje tool y seguir.', correct: true, why: 'Con el error delante, el modelo puede corregir la llamada en su siguiente paso. Mejor aún, valida los argumentos contra el esquema antes de ejecutar. Así no ejecutas nada con datos malos y el modelo recibe un mensaje más claro. Capturar excepciones cubre lo que la validación no puede prever.' },
         { text: 'Convertir el valor a número dentro del harness y seguir.', why: 'Adivinar qué quiso decir el modelo esconde errores. Si quieres aceptar formatos flexibles, hazlo de forma explícita dentro de la herramienta y documéntalo en su descripción.' },
       ],
     },
     {
-      question: 'Con un modelo con tool calling nativo, ¿qué haces con el prompt de ReAct (Thought, Action, Observation)?',
+      question: 'Con un modelo de llamada nativa que usa Chat Completions, ¿qué haces con el prompt de ReAct (Thought, Action, Observation)?',
       options: [
-        { text: 'Mantenerlo, porque mejora el razonamiento.', why: 'El modelo ya razona en sus tokens de pensamiento y emite acciones en tool_calls. El prompt de ReAct compite con el formato para el que se entrenó.' },
-        { text: 'Quitarlo y dejar que el modelo use su formato nativo.', correct: true, why: 'Es la recomendación del libro: el razonamiento va en los tokens de pensamiento, las acciones en tool_calls, los resultados en mensajes tool, y una respuesta sin llamadas es el final.' },
-        { text: 'Mantenerlo, pero devolver las observaciones como mensajes user.', why: 'Mezclas dos protocolos. Con tool calling nativo, los resultados van en el rol tool.' },
+        { text: 'Mantenerlo, porque mejora el razonamiento.', why: 'El modelo ya emite las acciones en tool_calls. El prompt de ReAct le pide un segundo formato para describir esas llamadas.' },
+        { text: 'Quitarlo y dejar que el modelo use su formato nativo.', correct: true, why: 'Es lo que recomiendan Grootendorst y Alammar (2026). En Chat Completions, las llamadas van en tool_calls y los resultados en mensajes tool. Una respuesta sin llamadas cierra el turno.' },
+        { text: 'Mantenerlo, pero devolver las observaciones como mensajes user.', why: 'Ese es el formato por prompt. En Chat Completions, los resultados de llamada nativa van en mensajes tool.' },
       ],
     },
     {
       question: 'El usuario pregunta «¿Y a Bilbao?» y el agente responde que no sabe de qué pedido le habla, aunque en el turno anterior lo encontró. ¿Dónde está el fallo?',
       options: [
-        { text: 'El modelo olvidó el pedido: hay que usar uno con más contexto.', why: 'El modelo no olvida ni recuerda: solo ve lo que le envías. Una ventana mayor no sirve si el harness no envía el turno anterior.' },
-        { text: 'El harness empezó un historial nuevo con la segunda pregunta.', correct: true, why: 'Es la firma de no reenviar la conversación: el modelo pregunta por datos que el usuario ya dio.' },
+        { text: 'El modelo olvidó el pedido: hay que usar uno con más contexto.', why: 'El modelo no olvida ni recuerda nada, solo ve lo que le envías. Una ventana de contexto mayor no sirve si el harness no envía el turno anterior.' },
+        { text: 'El harness empezó un historial nuevo con la segunda pregunta.', correct: true, why: 'Es la firma de un harness que no reenvía la conversación. El modelo pregunta por datos que el usuario ya dio.' },
         { text: 'Falta la validación de argumentos.', why: 'No se llega a llamar a ninguna herramienta con argumentos erróneos.' },
-        { text: 'max_steps es demasiado bajo.', why: 'El turno termina en un paso y por decisión del modelo, no por el límite.' },
+        { text: 'max_steps es demasiado bajo.', why: 'El modelo responde en el primer paso, sin llamar a herramientas, y el límite no llega a actuar.' },
       ],
     },
   ]}
@@ -215,9 +240,22 @@ Guarda la trayectoria cruda aparte de lo que envías al modelo. En el módulo 5 
 
 <Sources
   items={[
-    { title: 'ReAct: Synergizing Reasoning and Acting in Language Models', by: 'Yao y otros, 2022', url: 'https://arxiv.org/abs/2210.03629', note: 'El patrón Thought, Action, Observation.' },
-    { title: 'Function calling', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/function-calling', note: 'function_call y function_call_output en la Responses API; modo strict.' },
-    { title: 'Handle tool calls', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls', note: 'Bloques tool_use y tool_result, is_error y dónde van los resultados.' },
-    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro, con TinyAgent, el harness que construye capítulo a capítulo.' },
+    { title: 'ReAct: Synergizing Reasoning and Acting in Language Models', by: 'Yao y otros, 2022', url: 'https://arxiv.org/abs/2210.03629', note: 'El artículo que propone intercalar pensamiento (Thought), acción (Action) y observación (Observation).' },
+    { title: 'ReAct', by: 'Yao y otros, repositorio oficial, 2022', url: 'https://github.com/ysymyth/ReAct', note: 'El código original: el prompt con las acciones Search, Lookup y Finish, y la secuencia de parada en la línea Observation.' },
+    { title: 'Create chat completion', by: 'OpenAI, referencia de la API', url: 'https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create', note: 'Los parámetros tools y stop de Chat Completions, los valores de finish_reason (stop, length, tool_calls) y el aviso de que el modelo no siempre escribe JSON válido en arguments.' },
+    { title: 'Function calling', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/function-calling', note: 'Cómo llegan las llamadas (function_call, con su call_id) y cómo se devuelven los resultados (function_call_output) en la Responses API, y que los elementos de razonamiento también se devuelven junto a los resultados.' },
+    { title: 'Using GPT-6.2', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/latest-model', note: 'GPT-6.2 Astra y GPT-6.2 Sol solo llaman a herramientas a través de la Responses API.' },
+    { title: 'Conversation state', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/conversation-state', note: 'Por qué cada petición es independiente, cómo encadenar respuestas con previous_response_id y cómo se facturan sus tokens.' },
+    { title: 'Prompt caching', by: 'OpenAI, documentación de la API', url: 'https://developers.openai.com/api/docs/guides/prompt-caching', note: 'La caché solo se reutiliza si el principio del prompt coincide entero con el de una petición anterior.' },
+    { title: 'Handle tool calls', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls', note: 'Dónde van los bloques tool_result respecto a sus tool_use, y el campo is_error para marcar que una herramienta ha fallado.' },
+    { title: 'Ajv JSON schema validator', by: 'Proyecto Ajv, documentación', url: 'https://ajv.js.org/', note: 'La biblioteca de JavaScript con la que el simulador valida los argumentos contra el JSON Schema.' },
+    { title: 'tiktoken: model.py', by: 'OpenAI, repositorio oficial', url: 'https://github.com/openai/tiktoken/blob/main/tiktoken/model.py', note: 'Qué modelos de OpenAI usan el tokenizador o200k_base, el que cuenta los tokens del simulador.' },
+    { title: 'gpt-oss-120b', by: 'OpenAI, ficha del modelo en Hugging Face, 2025', url: 'https://huggingface.co/openai/gpt-oss-120b', note: 'Modelo de pesos abiertos con llamada a funciones nativa.' },
+    { title: 'Qwen/Qwen3.8-27B', by: 'vLLM, receta de despliegue', url: 'https://recipes.vllm.ai/Qwen/Qwen3.8-27B', note: 'Cómo servir Qwen3.8 con las llamadas a herramientas activadas (--tool-call-parser qwen3_coder).' },
+    { title: 'Tool Calling', by: 'vLLM, documentación', url: 'https://docs.vllm.ai/en/stable/features/tool_calling/', note: 'Cómo sirve vLLM las llamadas a herramientas a través de su API compatible con Chat Completions, a la que se llama con el cliente de OpenAI.' },
+    { title: '[Bug]: Chat completions emits empty tool_calls arrays after tool results', by: 'vLLM, issue 44104 en GitHub, 2026', url: 'https://github.com/vllm-project/vllm/issues/44104', note: 'Una respuesta final que llega con "tool_calls": [] y confunde a los bucles que solo miran si el campo existe.' },
+    { title: 'Introducing Google Antigravity 2.0', by: 'Google, blog de Antigravity, 2026', url: 'https://antigravity.google/blog/introducing-google-antigravity-2', note: 'Antigravity 2.0 es una aplicación de escritorio aparte, y el editor con agente se llama Antigravity IDE.' },
+    { title: 'An Illustrated Guide to AI Agents: Concepts and Code for Building Agents with LLMs, Tools, and Memory', by: 'Maarten Grootendorst y Jay Alammar, O’Reilly, 2026', url: 'https://www.oreilly.com/library/view/an-illustrated-guide/9798341662681/', note: 'La definición y los tipos de harness, el bucle de TinyAgent con su tope de pasos, la advertencia contra validar con expresiones regulares, las reglas del prompt de ReAct, la recomendación de tool calling nativo y la trayectoria guardada aparte.' },
+    { title: 'An Illustrated Guide to AI Agents: repositorio de código', by: 'Maarten Grootendorst y Jay Alammar, GitHub', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'El código de TinyAgent, el agente que los autores construyen desde cero con llamadas al modelo.' },
   ]}
 />

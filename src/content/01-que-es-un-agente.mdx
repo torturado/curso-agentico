@@ -8,137 +8,178 @@ import { AutonomySorter } from '@/widgets/que-es-un-agente/AutonomySorter'
 <Objectives
   items={[
     'Decidir si una tarea pide un prompt, un flujo fijo, un agente o varios agentes, con la regla «objetivo claro, camino incierto».',
-    'Nombrar las partes de un agente y reconocer en una traza qué falla cuando falta cada una.',
-    'Situar un harness real (Claude Code, LangGraph, Cursor, Manus…) en la taxonomía del libro.',
-    'Decidir dónde van los guardarraíles y la aprobación humana, y por qué no van en el prompt.',
+    'Nombrar las piezas de un agente y reconocer qué falla cuando falta cada una, leyendo el registro de lo que hizo paso a paso.',
+    'Explicar qué es un harness, el código que rodea al modelo, y situar uno real (Claude Code, LangGraph, Cursor, Manus…) según cómo se usa.',
+    'Decidir dónde van los guardarraíles, comprobaciones en el código que bloquean acciones peligrosas, y la aprobación humana.',
   ]}
 />
 
-«Agente» se ha convertido en una palabra que sirve para casi todo: un chatbot con un prompt largo, un script que llama a un LLM tres veces o un sistema que trabaja solo durante horas. Este módulo te da una definición que puedes usar para tomar decisiones y, sobre todo, un criterio para saber cuándo **no** necesitas un agente. Es la pregunta más rentable del curso: un agente cuesta más, tarda más y falla de más maneras que un prompt bien hecho.
+«Agente» se ha convertido en una palabra que sirve para casi todo: un chatbot con un prompt largo, un script que llama tres veces a un LLM o un sistema que trabaja solo durante horas. Un **LLM** (*large language model*, modelo de lenguaje grande) es el tipo de modelo que hay detrás de ChatGPT, Claude o Gemini. Recibe un texto, el **prompt**, y genera el texto que sigue, token a token. Un **token** es la unidad de texto que procesa: puede ser una palabra corta, parte de una palabra o un signo.
 
-A lo largo del curso construyes un ejemplo: el asistente de envíos de una tienda online. Tiene dos herramientas, `buscar_ultimo_pedido` y `cotizar_envio`, y atiende a un cliente, el C-1042, que quiere saber cuánto le cuesta enviar su pedido P-88213, de 2,4 kg, desde el almacén de Zaragoza.
+Para decidir cómo construir algo con un LLM necesitas una definición de agente más precisa y, antes, un criterio para saber cuándo no hace falta uno. Frente a una sola llamada al modelo bien preparada, un agente es más caro y más lento, y puede fallar de más maneras. Schluntz y Zhang (2024) escriben desde Anthropic, la empresa que desarrolla los modelos Claude. Observan que los sistemas con agentes suelen conseguir un mejor resultado en la tarea a cambio de más latencia, es decir, más tiempo hasta recibir la respuesta, y más coste. Recomiendan valorar en cada caso si compensa.
+
+A lo largo del curso construyes un ejemplo, el asistente de envíos de una tienda online. Usa dos **herramientas**, funciones de tu código que el modelo puede pedir que se ejecuten. La primera, `buscar_ultimo_pedido`, devuelve el último pedido de un cliente, y la segunda, `cotizar_envio`, calcula el precio y el plazo de un envío. El cliente C-1042 quiere saber cuánto le cuesta enviar a Valencia su pedido P-88213, de 2,4 kg, que sale del almacén de Zaragoza. En los datos simulados del curso, `buscar_ultimo_pedido` devuelve ese peso y ese origen; al pasar esos datos a `cotizar_envio`, el resultado es 6,90 € y 2 días.
 
 ## Qué es un agente
 
-El libro parte de la definición clásica de Russell y Norvig: un agente es cualquier cosa que **percibe su entorno mediante sensores y actúa sobre él mediante actuadores**. Después traduce cada pieza a un agente basado en un LLM. La última columna es nuestra, con el asistente de envíos.
+La definición clásica de agente en inteligencia artificial es la de Russell y Norvig (2020): cualquier cosa de la que pueda decirse que percibe su entorno mediante sensores y actúa sobre él mediante actuadores. Maarten Grootendorst y Jay Alammar parten de ella en *An Illustrated Guide to AI Agents* (O’Reilly, 2026), un libro sobre agentes construidos con LLM. Buena parte de este curso sigue su organización. Los autores traducen cada pieza de la definición clásica a un agente con LLM, y esa traducción ocupa la columna central de la tabla. La última columna la añade el curso y aplica cada pieza al asistente de envíos.
 
 | Pieza clásica | En un agente con LLM | En el asistente de envíos |
 | --- | --- | --- |
-| **Entorno**, el mundo con el que interactúa | El mundo digital (o físico), incluido el usuario, que suele empezar la interacción | La tienda, sus pedidos, el servicio de tarifas y el cliente |
-| **Sensores**, cómo observa | Las modalidades que el LLM puede leer: texto y, en modelos multimodales, imágenes o audio | Texto: los mensajes del cliente y lo que devuelven las herramientas |
-| **Actuadores**, cómo actúa | Las herramientas | `buscar_ultimo_pedido` y `cotizar_envio` |
-| **Programa del agente**, lo que convierte observaciones en acciones | Un LLM que razona, ampliado con memoria, herramientas y planificación | El modelo y el harness que lo rodea |
+| Entorno, el mundo con el que interactúa | El mundo digital (o físico), incluido el usuario, que suele empezar la interacción | La tienda, sus pedidos, el servicio de tarifas y el cliente |
+| Sensores, cómo observa | Los tipos de entrada que el LLM puede leer: texto y, en los modelos multimodales, también imágenes o audio | Texto: los mensajes del cliente y lo que devuelven las herramientas |
+| Actuadores, cómo actúa | Las herramientas | `buscar_ultimo_pedido` y `cotizar_envio` |
+| Programa del agente, lo que convierte observaciones en acciones | Un LLM que razona, ampliado con memoria, herramientas, planificación y reflexión | El modelo y el código que lo rodea |
 
-De ahí sale la definición de trabajo del libro: **un agente es un LLM que razona, ampliado con memoria, herramientas, planificación y reflexión, en contacto con un usuario y un entorno.** La diferencia con un LLM a secas es quién decide. A un LLM hay que llevarlo de la mano; un agente decide por su cuenta qué acciones tomar, cuándo y cómo.
+De esa traducción sale su definición de trabajo, que es también la de este curso. Un **agente** es un LLM que razona, ampliado con memoria, herramientas, planificación y reflexión, en contacto con un usuario y un entorno. «Que razona» quiere decir que el modelo analiza el problema antes de actuar. Hay modelos entrenados expresamente para hacerlo, los modelos de razonamiento del [módulo 6](#/modulo/razonar-planificar-corregir). Grootendorst y Alammar (2026) los recomiendan para planificar, elegir herramientas y corregirse, y prefieren un modelo sin razonamiento cuando buscas respuestas rápidas y baratas.
+
+Según los mismos autores, lo que separa un agente de un LLM a secas es quién decide. Con un LLM, tú escribes cada petición y decides qué hacer con cada respuesta. Un agente decide por su cuenta qué acción tomar, cuándo y cómo.
 
 <Aside kind="libro">
-  El libro usa una definición amplia. Si un sistema persigue un objetivo y toma decisiones, lo trata como agente, aunque esa autonomía sea parcial y viva dentro de un flujo que diseñaste tú. Por eso cubre tanto los agentes autónomos como los flujos orquestados.
+  Su definición de agente es amplia. Tratan como agente cualquier sistema que persigue un objetivo y toma decisiones, aunque esa autonomía sea parcial y viva dentro de una secuencia de pasos que diseñaste tú. Su obra cubre tanto los agentes autónomos como los sistemas en los que tu código marca los pasos y el modelo decide dentro de alguno de ellos.
 </Aside>
 
-Para diseñar, la etiqueta importa menos que una pregunta concreta: en cada paso, ¿quién decide qué pasa después, tu código o el modelo?
+Al diseñar un sistema concreto, pregúntate en cada paso quién decide qué pasa después, tu código o el modelo. Según lo que respondas, el sistema cae en uno de los cuatro niveles de autonomía que verás más abajo. En esa escala, un sistema cuyos pasos decide tu código es un flujo fijo, aunque el modelo tome alguna decisión dentro de un paso.
 
 ## Las piezas de un agente
 
-El libro organiza todo alrededor de una figura: el usuario, el agente (un LLM que razona con memoria, herramientas y planificación) y el entorno. Cada capítulo amplía una de esas piezas, y este curso hace lo mismo. Saber qué hace cada una te sirve para depurar: cuando un agente falla, el síntoma suele señalar qué pieza falta o funciona mal.
+Grootendorst y Alammar (2026) organizan su obra alrededor de tres elementos (el usuario, el agente y el entorno), y cada capítulo amplía una pieza del agente. Este curso sigue el mismo reparto. Saber qué hace cada pieza ayuda a depurar. Cuando un agente falla, el síntoma suele señalar qué pieza falta o funciona mal.
 
-<Figure caption="Elige una pieza y compara las dos pestañas: con la pieza y sin ella. Empieza por «Memoria» y «Herramientas», y fíjate en que, sin herramientas, la respuesta suena igual de segura.">
+Dentro del agente, el LLM lee todo lo que recibe y decide el siguiente paso. La **memoria** es lo que el agente conserva y vuelve a dar al modelo en cada llamada, como los mensajes anteriores o el pedido que ya buscó. Las herramientas le permiten leer datos reales y cambiar cosas fuera del texto. **Planificar** es partir la tarea en pasos antes de empezar y volver al plan después de cada uno, y **reflexionar**, darse cuenta de que el plan no funciona y cambiarlo. El [módulo 6](#/modulo/razonar-planificar-corregir) trata ambas a fondo. La reflexión corrige el plan, y el widget las cuenta como una sola pieza. El agente tiene así cuatro piezas: el LLM, la memoria, las herramientas y la planificación. Fuera del agente quedan el usuario, que pide y autoriza, y el entorno, el mundo sobre el que actúan las herramientas.
+
+El modelo no ejecuta nada por sí mismo. El **harness** es el código que lo rodea: envía al modelo el historial (la lista de mensajes de la conversación), ejecuta las herramientas que pide, le devuelve los resultados y decide cuándo parar. En el asistente de envíos, el harness es código tuyo, y lo escribes en el [módulo 4](#/modulo/el-harness).
+
+En el widget siguiente quitas una pieza y comparas lo que pasa con ella y sin ella. Cada caso es una **trayectoria**, el registro de una ejecución mensaje a mensaje, escrita a mano para mostrar el síntoma. Las filas llevan el rol de quien escribe cada mensaje:
+
+- `user` es lo que escribe el cliente.
+- `assistant` es lo que genera el modelo. Puede ser texto para el cliente o una **llamada a herramienta**, el recuadro con el nombre de la herramienta y sus argumentos en JSON. Con la llamada, el modelo solo pide que la herramienta se ejecute.
+- `tool` es el resultado de la herramienta, lo que devuelve tu código al ejecutar esa llamada.
+
+Un identificador como `call_1` une cada llamada con su resultado. La trayectoria no muestra la definición de cada herramienta, que el modelo también recibe. La de `cotizar_envio` dice que el plazo va en días laborables, y el modelo lo repite así en sus respuestas. El formato completo de estos mensajes lo ves en el [módulo 3](#/modulo/llamadas-a-herramientas).
+
+<Figure caption="Elige una pieza y compara las pestañas «Con la pieza» y «Sin la pieza». Prueba al menos «Memoria», «Herramientas» y «Planificación y reflexión». Sin herramientas, el modelo da un precio inventado con el mismo tono que el real.">
   <AgentAnatomy />
 </Figure>
 
-Dos ideas de la figura vuelven en todo el curso:
+Dos ideas del widget vuelven en todo el curso. El modelo solo produce texto, token a token. Un mensaje al cliente y una llamada a `cotizar_envio` son texto generado; ejecutar la llamada es trabajo del harness. Los tokens también son la unidad con la que se cobra y se limita lo que el modelo lee y escribe (lo ves en el [módulo 2](#/modulo/lo-que-ve-el-modelo)). Algunos proveedores ejecutan ciertas herramientas en sus propios servidores. Según la documentación de Anthropic, su búsqueda web es una de ellas. También en ese caso el modelo solo escribe la petición, y la ejecuta otro programa.
 
-- **El LLM solo produce tokens.** Tanto un mensaje al cliente como una llamada a `cotizar_envio` son texto generado. Ejecutar la llamada es trabajo de tu código, el harness, que construyes en el módulo 4.
-- **El LLM no recuerda nada.** Cada llamada empieza de cero, y la memoria consiste en decidir qué vuelve a entrar en el prompt. Es el tema del [módulo 5](#/modulo/memoria-y-contexto).
+La segunda es que el modelo no recuerda nada de una llamada a la siguiente. La API de mensajes de Anthropic, por ejemplo, no guarda estado entre peticiones. Su documentación indica que hay que enviarle el historial completo en cada una. Las aplicaciones de chat parecen recordar porque reenvían el historial en cada llamada. La memoria de un agente consiste en decidir qué vuelve a entrar en el prompt cada vez, y es el tema del [módulo 5](#/modulo/memoria-y-contexto).
 
 ## Cuatro niveles de autonomía
 
-No todo problema que usa un LLM necesita un agente. El libro ordena las opciones en tres escalones; el cuarto lo añade este curso a partir del capítulo del libro sobre sistemas multiagente:
+No todo problema que usa un LLM necesita un agente. Grootendorst y Alammar (2026) ordenan las opciones en tres escalones según cuánto decide el modelo. El cuarto lo añade este curso a partir de su capítulo sobre sistemas con varios agentes.
 
-1. **Prompt único.** Una sola generación. Clasificar, traducir, extraer campos o resumir un texto que ya tienes.
-2. **Flujo fijo.** Una secuencia de pasos que decides tú de antemano, con el LLM en uno o varios de ellos. El ejemplo del libro: búsqueda vectorial y después una llamada que responde con lo encontrado.
-3. **Agente.** El modelo planifica, elige herramientas, actualiza el plan con lo que observa y decide cuándo ha terminado.
-4. **Varios agentes.** Un orquestador reparte subtareas entre agentes con sus propias herramientas y su propio contexto.
+1. Un **prompt único** es una sola llamada al modelo, por ejemplo para clasificar, traducir, extraer campos o resumir un texto que ya tienes.
+2. Un **flujo fijo** es una secuencia de pasos que tu código decide de antemano, con el LLM en uno o varios de ellos. Por ejemplo, tu código busca el último pedido del cliente, llama a `cotizar_envio` con su peso y su origen, y después pide al modelo que redacte la respuesta con el precio.
+3. En un agente, el modelo planifica, elige herramientas, actualiza el plan con lo que observa y decide cuándo ha terminado. El harness lo repite en un bucle: llama al modelo, ejecuta las herramientas que pide, le devuelve los resultados y lo vuelve a llamar, hasta que el modelo contesta sin pedir ninguna herramienta. Es el **bucle del agente**, que escribes en el [módulo 4](#/modulo/el-harness).
+4. Con varios agentes, un orquestador (un agente que reparte el trabajo) encarga subtareas a subagentes (los agentes que reciben cada parte). Cada subagente tiene sus propias herramientas y su propio contexto. El **contexto** es todo lo que el modelo lee en una llamada. Su tamaño máximo es la ventana de contexto, que ves en el [módulo 5](#/modulo/memoria-y-contexto). El orquestador y los subagentes son el tema del [módulo 8](#/modulo/varios-agentes).
 
-Cada escalón da más libertad al modelo y cuesta más: más llamadas, más tokens, más formas de fallar y más difícil de evaluar. La regla del libro para decidir cabe en una frase: **los agentes encajan en problemas abiertos en los que el objetivo está claro pero el camino no**. Si conoces los pasos, escríbelos tú.
+Cada escalón da más libertad al modelo y cuesta más. El sistema hace más llamadas, gasta más tokens y puede fallar de más formas, y evaluarlo da más trabajo. En la tarea de investigar una consulta que describe Anthropic, un agente gastó unas cuatro veces más tokens que una conversación de chat. El sistema de varios agentes gastó unas quince veces más (Hadfield y otros, 2025).
+
+La regla que dan Grootendorst y Alammar (2026) es usar un agente en problemas abiertos en los que el objetivo está claro pero el camino no. Schluntz y Zhang (2024) dicen algo parecido. Reservan los agentes para problemas en los que no se puede prever cuántos pasos harán falta ni fijar el camino en el código. Si conoces los pasos, escríbelos tú.
+
+Si el asistente de envíos solo respondiera a una pregunta, «¿cuánto cuesta enviar mi último pedido a Valencia?», el camino sería siempre el mismo y bastaría el flujo fijo del punto 2. Pero los clientes preguntan también por otro destino, por la diferencia entre dos ciudades o por el estado del pedido. En cada pregunta el objetivo está claro y el camino cambia. Para ese caso la regla pide un agente, y así lo construye el curso.
 
 <Aside kind="propia">
-  Anthropic traza la misma frontera con otros nombres: llama *workflows* a los sistemas en los que el código orquesta el LLM y las herramientas por caminos predefinidos, y *agentes* a los que dejan que el LLM dirija su propio proceso y su uso de herramientas. En sus términos, el flujo fijo es un workflow y los dos últimos escalones son agentes. Un prompt único es una sola llamada, que Anthropic aconseja optimizar antes de construir cualquiera de los dos.
+  Schluntz y Zhang (2024), de Anthropic, trazan la misma frontera con otros nombres. Llaman *workflows* a los sistemas en los que el código orquesta el LLM y las herramientas por caminos predefinidos. Los *agentes*, para ellos, son los sistemas que dejan que el LLM dirija su propio proceso y su uso de herramientas. En sus términos, el flujo fijo es un *workflow* y el agente es un agente. Un orquestador con subagentes puede caer de cualquiera de los dos lados, según quién decida los pasos de cada subagente. El patrón en el que un LLM central reparte la tarea entre otros LLM y une sus resultados lo clasifican como *workflow*. Antes de construir cualquiera de los dos, recomiendan buscar la solución más simple, que muchas veces consiste en mejorar una sola llamada al modelo.
 </Aside>
+
+Según Grootendorst y Alammar (2026), la programación es uno de los terrenos donde mejor encajan los agentes. El objetivo está claro, hay muchas formas de llegar a él y el resultado se comprueba automáticamente ejecutando las pruebas (tests) del proyecto.
 
 <Predict
   id="agente-agentless"
-  question="Para resolver issues reales de GitHub, un equipo prueba un flujo fijo sin ningún bucle de agente: localizar el código relevante, generar varios parches candidatos y elegir uno con tests: los del repositorio y uno que el modelo escribe para ese issue. ¿Cómo queda frente a los agentes?"
+  question="En 2024, un grupo de investigadores prueba con incidencias (issues) reales de GitHub un flujo fijo, sin bucle del agente. El flujo localiza el código relevante, genera varios parches candidatos y elige uno ejecutando dos tipos de test, los del repositorio y uno que el modelo escribe para reproducir la incidencia. ¿Cómo queda frente a los agentes de código abierto de entonces?"
   options={[
     'Muy por debajo: sin un bucle no puede explorar el repositorio.',
     'Compite con ellos, con menos complejidad.',
     'Solo funciona en repositorios pequeños, donde todo cabe en el prompt.',
-    'Solo compite si usa un modelo más potente que el de los agentes.',
+    'Solo compite si usa un modelo más capaz que el de los agentes.',
   ]}
   answer={1}
 >
-  Es **Agentless** (Xia y otros, 2024): tres fases fijas, localizar, reparar y validar, que compiten con los enfoques agénticos en resolución de issues. El libro lo usa para insistir en que no hay que meter un agente en todo trabajo: un flujo estático suele ser más simple y bastar para tareas rutinarias. Fíjate también en dos ideas que el flujo aprovecha y que usarás más adelante: generar varias soluciones a propósito y usar tests generados para ordenarlas, no como un aprobado o suspenso.
+  Es **Agentless** (Xia y otros, 2024). Sus tres fases fijas son localizar, reparar y validar, y el modelo no decide qué paso viene después. En SWE-bench Lite, un benchmark (banco de pruebas público y estandarizado) con 300 incidencias reales de repositorios de Python, resolvió 96 (el 32,00 %) con GPT-4o, a 0,70 $ por incidencia. Superó, con un coste bajo, a todos los agentes de código abierto publicados hasta entonces. Grootendorst y Alammar (2026) usan este caso para insistir en que no todo trabajo necesita un agente. Para tareas rutinarias, un flujo fijo suele bastar y es más simple.
+
+  Agentless aplica dos ideas que vuelven en el [módulo 6](#/modulo/razonar-planificar-corregir). Genera muchas soluciones a propósito, 40 parches por incidencia, y elige entre ellas con algo que se puede ejecutar. No se fía de un único test escrito por el modelo, que puede estar mal. Primero se queda con los parches que menos tests del repositorio rompen y, de esos, con los que pasan el test de reproducción. Si ninguno lo pasa, decide solo con los tests del repositorio. Al final elige por votación el parche que más se repite entre los que quedan, sin contar diferencias de espacios o comentarios.
 </Predict>
 
-La programación es uno de los terrenos en los que, según el libro, brillan los agentes: el objetivo está claro, el camino no, y el resultado se puede comprobar solo, ejecutando los tests. Aun así, un flujo fijo bien diseñado compite. La pregunta útil no es «¿esto es un problema de agentes?», sino «¿qué parte del camino no conozco de antemano?». Solo esa parte necesita autonomía.
+Antes de dar autonomía a un sistema, busca qué parte del camino no conoces de antemano y dásela solo a esa parte. Practica el criterio con las ocho tareas del widget siguiente.
 
-<Figure caption="Clasifica las ocho tareas. Algunas tienen una segunda respuesta defendible: el comentario te dice bajo qué condición lo sería.">
+<Figure caption="Elige un nivel para cada tarea. Al elegir aparece la respuesta del curso con su motivo y, si la tarea admite otra respuesta defendible, en qué caso lo sería.">
   <AutonomySorter />
 </Figure>
 
 Al clasificar salen tres trampas habituales:
 
-- **Muchos elementos no piden un agente.** Traducir 200 fichas es un bucle tuyo alrededor de un prompt. El camino de cada ficha es siempre el mismo.
-- **Usar herramientas no convierte algo en agente.** Si tu código decide qué se llama y en qué orden, es un flujo fijo, aunque haya búsquedas y llamadas a APIs.
-- **Un chat no es un agente por ser un chat.** Responder sobre un manual con recuperación de fragmentos es un flujo fijo. Pasa a ser un agente cuando el modelo decide qué buscar a continuación.
+- El volumen no pide un agente. Traducir 200 fichas es un bucle tuyo alrededor de un prompt, y el camino de cada ficha es siempre el mismo.
+- Si tu código decide qué herramienta se llama y en qué orden, el sistema es un flujo fijo, por muchas búsquedas y llamadas a APIs que haga.
+- La interfaz de chat no decide el nivel. Para responder sobre un manual, tu código puede partirlo en fragmentos, buscar los que más se parecen a la pregunta y pasárselos al modelo junto con ella. Esa técnica se llama RAG (*retrieval-augmented generation*, generación aumentada con recuperación). Con una sola búsqueda que decide tu código, es un flujo fijo. Pasa a ser un agente cuando el modelo decide qué buscar a continuación, y entonces se llama RAG agéntico. Los dos los ves en el [módulo 5](#/modulo/memoria-y-contexto).
 
 ### Cuándo merece la pena tener varios agentes
 
-El libro es claro en que un sistema multiagente «no sale gratis». Gana cuando la tarea se parte en subtareas distintas que necesitan herramientas distintas, cuando un solo agente tendría que elegir entre decenas de herramientas o cuando el trabajo se puede hacer en paralelo. A cambio paga en complejidad, en coste de cómputo, porque cada agente más multiplica las llamadas, en evaluación y en observabilidad: la trayectoria del orquestador solo muestra un resumen, y para saber qué pasó tienes que leer también la de cada subagente. Si la tarea cabe en un contexto y un conjunto de herramientas, quédate con un agente. Lo ves a fondo en el [módulo 8](#/modulo/varios-agentes).
+Grootendorst y Alammar (2026) advierten de que repartir el trabajo entre varios agentes tiene costes propios. Coordinar a los agentes complica el sistema, y cada agente más que usa un modelo capaz multiplica lo que pagas. También cuesta más evaluar el sistema y observarlo, es decir, ver qué hizo paso a paso. La trayectoria del orquestador solo muestra un resumen de lo que hizo cada subagente, y para saber qué pasó tienes que leer también la de cada uno.
+
+El criterio de este curso es que varios agentes compensan en estos casos:
+
+- La tarea se parte en subtareas distintas que necesitan herramientas distintas.
+- Un solo agente tendría que elegir entre decenas de herramientas. La definición de cada herramienta ocupa sitio en el contexto de cada llamada, y elegir bien entre muchas parecidas es más difícil. Grootendorst y Alammar usan este argumento para dar a cada subagente solo las herramientas que necesita.
+- El trabajo se puede hacer en paralelo.
+
+Si la tarea cabe en un contexto y en un conjunto de herramientas, quédate con un agente. Hadfield y otros (2025), de Anthropic, señalan dos tipos de tarea que hoy encajan mal en un sistema de varios agentes. Son las que obligan a todos los agentes a compartir el mismo contexto y las que crean muchas dependencias entre ellos. Lo ves a fondo en el [módulo 8](#/modulo/varios-agentes).
+
+<Aside kind="actual">
+  Comprobado el 11 de diciembre de 2026 en la documentación de Anthropic sobre su herramienta de búsqueda de herramientas. Una configuración habitual con las herramientas de GitHub, Slack, Sentry, Grafana y Splunk ocupa unos 55.000 tokens solo en definiciones, antes de que el modelo haga nada. Cuando el modelo recibe las definiciones de unas 30 a 50 herramientas disponibles, Claude acierta menos al elegir la adecuada.
+</Aside>
 
 ## Dónde viven los agentes: la taxonomía de harnesses
 
-El libro llama **harness** al código que implementa el comportamiento del agente alrededor del LLM, y los clasifica por cómo los usas:
+Grootendorst y Alammar (2026) llaman harness a todo código que implementa el comportamiento del agente alrededor del LLM, lo hayas escrito tú o venga dentro de un producto. Claude Code es un harness terminado, que instalas y usas tal cual. Una biblioteca como LangGraph te da el bucle y las piezas. Con ella escribes en tu código el harness de tu agente, con tus herramientas y tus instrucciones. Los autores clasifican los harnesses según cómo los usas, con estos ejemplos:
 
-| Tipo | Qué es | Ejemplos que da el libro |
+| Tipo | Qué es | Ejemplos |
 | --- | --- | --- |
-| De terminal | Se ejecuta en tu terminal | Claude Code, Gemini CLI, OpenAI Codex CLI, OpenCode |
-| Bibliotecas de código | Escribes tu agente contra su API | LangGraph, Smolagents, Pydantic AI |
-| Asistentes personales | Persisten entre sesiones, con memoria y habilidades propias | OpenClaw, Hermes Agent |
+| De terminal | Un programa que se ejecuta en tu terminal | Claude Code, Gemini CLI, OpenAI Codex CLI, OpenCode |
+| Bibliotecas de código | Escribes tu agente en tu propio código, con sus funciones | LangGraph, Smolagents, Pydantic AI |
+| Asistentes personales | Persisten entre sesiones, con memoria y procedimientos propios | OpenClaw, Hermes Agent |
 | Alojados | Corren en la nube como producto | Replit, v0, Manus |
-| Integrados en una interfaz | Viven dentro de una aplicación | Antigravity, Cursor, Windsurf, GitHub Copilot |
+| Integrados en una interfaz | Viven dentro de una aplicación, como un editor de código | Antigravity, Cursor, Windsurf, GitHub Copilot |
 
-El libro señala una tendencia: los harnesses evolucionan hacia asistentes personales siempre encendidos a los que hablas por WhatsApp, Discord, Slack o correo. Son los que reciben **más autonomía**, con acceso a tu correo, tu calendario y tus archivos, y por eso los que más necesitan lo que viene en la sección siguiente. Su otra tesis es la que justifica este curso: todos comparten el mismo andamiaje (modelo, memoria, herramientas) con distinto sabor. Si entiendes las piezas, entiendes cualquier harness nuevo.
+Grootendorst y Alammar observan que los harnesses evolucionan hacia asistentes personales siempre encendidos, a los que hablas por WhatsApp, Discord, Slack o correo. Esos asistentes reciben más autonomía que ningún otro tipo, con acceso a tu correo, tu calendario y tus archivos. Son los que más guardarraíles necesitan. Los autores sostienen también que todos los harnesses combinan de maneras distintas las mismas piezas del agente, y que conocer las piezas basta para entender cualquier harness nuevo.
 
 ## Guardarraíles y aprobación humana
 
-Más autonomía significa más necesidad de que una persona autorice, compruebe y audite. El libro lo resume en dos ideas: los agentes reales necesitan **guardarraíles** para no ejecutar acciones destructivas, como borrar archivos importantes, y un sistema con muchos guardarraíles suele ser **más eficaz**, no menos, porque los guardarraíles llevan al agente hacia el comportamiento esperado. La pregunta práctica es dónde ponerlos.
+Cuanta más autonomía tiene un agente, más falta hace que una persona autorice, compruebe y audite lo que hace. La forma más directa es la **aprobación humana**, en la que una persona confirma una acción antes de que se ejecute. Un **guardarraíl** es una comprobación en el código que impide una acción peligrosa, digan lo que digan las instrucciones. Puede negarse a ejecutar una herramienta sin permiso, rechazar un importe por encima de un límite o bloquear los cambios en archivos fuera de una carpeta.
+
+Grootendorst y Alammar (2026) sostienen que los agentes reales necesitan guardarraíles para no ejecutar acciones destructivas, como borrar archivos importantes. Añaden, contra lo que cabría esperar, que un sistema con muchos guardarraíles suele ser más eficaz que uno sin ellos. Los guardarraíles llevan al agente hacia el comportamiento esperado. Supón que el harness del asistente de envíos rechaza una llamada a `cotizar_envio` con un peso de 0 kg o con una ciudad que el servicio de tarifas no conoce. El harness devuelve el error al modelo. Con el error delante, el modelo puede corregir la llamada en vez de dar al cliente un precio que no existe. Esa validación de llamadas la ves en el [módulo 3](#/modulo/llamadas-a-herramientas).
+
+Una regla así puede ir en tres sitios. Uno es el **prompt de sistema**, las instrucciones fijas que escribe quien construye la aplicación y que van al principio de cada llamada, antes de los mensajes del usuario. El usuario no las ve. En el [módulo 2](#/modulo/lo-que-ve-el-modelo) verás cómo llegan al modelo. Otro es la descripción de cada herramienta, que el modelo lee junto con su nombre y sus parámetros. El último es el propio código del harness.
 
 <Predict
   id="agente-donde-aprobar"
   question="Añades al asistente de envíos una herramienta crear_etiqueta_envio que cobra el envío al cliente. Quieres que nunca se ejecute sin que el cliente lo confirme. ¿Dónde pones esa regla?"
   options={[
-    'En el prompt de sistema: «Pide siempre confirmación antes de crear una etiqueta».',
-    'En la descripción de la herramienta, que el modelo lee antes de llamarla.',
-    'En el harness: no ejecuta crear_etiqueta_envio hasta que el usuario lo aprueba.',
-    'En la elección del modelo: uno más obediente sigue mejor las instrucciones.',
+    'En el prompt de sistema: indica que debe pedir permiso y esperar antes de llamar.',
+    'En la descripción: indica que debe pedir permiso y esperar antes de llamar.',
+    'En el harness: bloquea la llamada hasta que el usuario la apruebe.',
+    'En el modelo: elige uno que pida permiso y espere antes de llamar.',
   ]}
   answer={2}
 >
-  El prompt y la descripción influyen en el modelo, pero no lo obligan: un modelo puede saltarse una instrucción, y un texto malicioso que llegue en el resultado de una herramienta puede pedirle que lo haga. El harness es el único sitio donde la regla es una garantía, porque es el código que decide si una llamada se ejecuta. Escribe la instrucción en el prompt para que el modelo pida confirmación con naturalidad, y pon la guarda en el harness para que, si no lo hace, no pase nada.
+  El prompt y la descripción influyen en el modelo, pero no lo obligan. Un modelo puede saltarse una instrucción, y un texto malicioso que llegue en el resultado de una herramienta puede pedirle que lo haga (Greshake y otros, 2023). El harness es el código que decide si una llamada se ejecuta, y es el único sitio donde la regla es una garantía. Escribe la instrucción en el prompt para que el modelo pida confirmación con naturalidad, y pon la comprobación en el harness. Si el modelo no la pide, la etiqueta no se crea y no se cobra nada.
 </Predict>
 
-Un criterio que funciona bien es clasificar las herramientas por lo que cuesta deshacer su efecto:
+Hay dos motivos para no confiar una regla al prompt. Una instrucción en el prompt puede no cumplirse, y una comprobación en el harness se ejecuta siempre. Y los datos que lee el agente, como una web, un correo o el resultado de una herramienta, pueden traer instrucciones escritas por un tercero para cambiar lo que hace. Ese ataque se llama inyección de prompt y es el tema del [módulo 10](#/modulo/seguridad-y-agentes-de-codigo).
 
-- **Solo lectura** (`buscar_ultimo_pedido`, `cotizar_envio`): se ejecutan sin preguntar. Lo peor que pasa es un dato equivocado.
-- **Con coste o difíciles de deshacer** (cobrar, enviar un correo, crear un pedido): el harness pide aprobación al usuario antes de ejecutarlas y le enseña los argumentos exactos.
-- **Destructivas** (borrar datos, cambiar permisos): si la tarea no las necesita, el agente no las tiene. Una herramienta que no existe no se puede usar mal.
+Para decidir qué herramientas necesitan aprobación, este curso propone clasificarlas por lo que cuesta deshacer su efecto:
+
+- Las de solo lectura, como `buscar_ultimo_pedido` y `cotizar_envio`, se ejecutan sin preguntar. Lo peor que pasa es un dato equivocado.
+- Las que tienen coste o son difíciles de deshacer (cobrar, enviar un correo, crear un pedido) esperan a que el usuario las apruebe, y antes el harness le muestra los argumentos exactos.
+- Las destructivas (borrar datos, cambiar permisos) no se le dan al agente si la tarea no las necesita, porque una herramienta que no existe no se puede usar mal. Si la tarea sí las necesita, llevan aprobación en cada uso y el alcance más pequeño que sirva, por ejemplo una sola carpeta o una sola tabla.
 
 <Aside kind="propia">
-  Pedir aprobación para cada llamada parece lo más seguro y suele ser lo contrario: quien aprueba veinte veces seguidas deja de leer. Reserva la aprobación para las acciones que importan, enseña exactamente qué se va a hacer y con qué argumentos, y registra quién aprobó qué. En el módulo 10 verás el otro motivo para no confiar en el prompt: los datos que lee el agente pueden traer instrucciones de un tercero.
+  Anthropic describe un riesgo práctico de los avisos de permiso repetidos: la persona puede acostumbrarse a pulsar «aprobar» sin leerlos. A ese hábito lo llaman fatiga de aprobación (Dworken y Weller-Davies, 2025). Reserva la aprobación para las acciones que importan, muestra exactamente qué se va a hacer y con qué argumentos, y registra quién aprobó qué.
 </Aside>
 
 <Aside kind="libro">
-  El libro recoge las dos posturas del debate, desde quien espera un futuro totalmente autónomo hasta quien sostiene que no deberían desarrollarse agentes totalmente autónomos (Mitchell y otros, 2025), y concluye que depende del contexto: un agente de código es razonable; un diagnóstico médico sin supervisión es dañino con la tecnología actual. También recuerda que los agentes siguen siendo LLM y siguen inventando con seguridad. Donde la corrección importa, añade comprobaciones: tests, citas o una persona que revise.
+  Sitúan el debate sobre la autonomía entre dos posturas, la de quien espera un futuro con agentes totalmente autónomos y la de quien sostiene que no deberían desarrollarse (Mitchell y otros, 2025). Concluyen que la autonomía es aceptable o no según el contexto. Un agente de código les parece razonable, y un diagnóstico médico sin supervisión, dañino con la tecnología actual. También recuerdan que un agente sigue siendo un LLM, que puede inventar datos y presentarlos con el mismo aplomo que los ciertos. Donde la corrección importa, recomiendan añadir comprobaciones antes de dar el resultado por bueno.
 </Aside>
 
 <Quiz
@@ -147,55 +188,55 @@ Un criterio que funciona bien es clasificar las herramientas por lo que cuesta d
     {
       question: 'Cada mañana, un script descarga las facturas nuevas, pide a un LLM que extraiga cinco campos de cada una y las guarda en contabilidad. ¿Qué nivel de autonomía tiene el sistema completo, de la descarga al guardado?',
       options: [
-        { text: 'Un agente, porque usa un LLM y escribe en otro sistema.', why: 'El LLM no decide ningún paso: tu código descarga, llama y guarda siempre en el mismo orden. Usar herramientas o APIs no lo convierte en agente.' },
-        { text: 'Un flujo fijo: tu código decide los pasos.', correct: true, why: 'Los pasos están decididos de antemano y el LLM ocupa uno de ellos. Es lo que necesita esta tarea: es barato, predecible y fácil de evaluar.' },
-        { text: 'Varios agentes, uno por factura.', why: 'Procesar muchas facturas en paralelo son llamadas independientes, no agentes que se coordinan.' },
-        { text: 'Un prompt único, porque solo hay una llamada al LLM por factura.', why: 'Cada llamada que extrae los campos sí es un prompt único, pero la pregunta es por el sistema completo, que la rodea de pasos fijos: descargar y guardar. Eso es un flujo fijo.' },
+        { text: 'Un agente, porque usa un LLM y escribe en otro sistema.', why: 'El LLM no decide ningún paso. Tu código descarga, llama y guarda siempre en el mismo orden, y usar herramientas o APIs no convierte el sistema en agente.' },
+        { text: 'Un flujo fijo, porque tu código decide los pasos.', correct: true, why: 'Los pasos están decididos de antemano y el LLM ocupa uno de ellos. Un flujo fijo basta para esta tarea y es barato, predecible y fácil de evaluar.' },
+        { text: 'Varios agentes, uno por factura.', why: 'Procesar muchas facturas en paralelo es lanzar llamadas independientes. Ninguna decide nada ni se coordina con las demás.' },
+        { text: 'Un prompt único, porque solo hay una llamada al LLM por factura.', why: 'Cada llamada que extrae los campos sí es un prompt único, pero la pregunta es por el sistema completo. Los pasos fijos que rodean esa llamada, descargar y guardar, lo convierten en un flujo fijo.' },
       ],
     },
     {
-      question: '¿Qué tarea encaja mejor con un agente según la regla del libro?',
+      question: 'Según la regla de Grootendorst y Alammar (objetivo claro, camino incierto), ¿qué tarea encaja mejor con un agente?',
       options: [
         { text: 'Convertir 10.000 direcciones al formato que pide la empresa de transportes.', why: 'El camino es siempre el mismo para cada dirección. Un prompt en un bucle, o incluso código sin LLM, lo resuelve.' },
-        { text: 'Generar el informe mensual de ventas con las mismas cinco consultas SQL de siempre.', why: 'Conoces los pasos: es un flujo fijo.' },
-        { text: 'Averiguar por qué el entorno de pruebas falla desde anoche.', correct: true, why: 'El objetivo está claro (que vuelva a funcionar) y el camino no: hay que mirar registros, cambios recientes y configuración, y decidir el siguiente paso según lo que aparezca.' },
-        { text: 'Escribir tres propuestas de eslogan para una campaña.', why: 'Es una sola generación. No hay acciones ni pasos que decidir.' },
+        { text: 'Generar el informe mensual de ventas con las mismas cinco consultas SQL de siempre.', why: 'Los pasos se conocen de antemano, y basta un flujo fijo.' },
+        { text: 'Averiguar por qué el entorno de pruebas falla desde anoche.', correct: true, why: 'El objetivo está claro (que vuelva a funcionar), pero el camino no. Hay que mirar registros, cambios recientes y configuración, y decidir el siguiente paso según lo que aparezca.' },
+        { text: 'Escribir tres propuestas de eslogan para una campaña.', why: 'Es una sola llamada al modelo. No hay acciones ni pasos que decidir.' },
       ],
     },
     {
       question: 'Un agente de investigación tiene una herramienta de búsqueda web. Su historial conserva las cuatro búsquedas que ha hecho y sus resultados, ninguno útil. Aun así, sigue lanzando búsquedas parecidas hasta agotar el límite de pasos. ¿Qué pieza falla?',
       options: [
-        { text: 'Las herramientas: le falta una búsqueda mejor.', why: 'Puede que una base de datos académica ayudase, pero el agente ni siquiera cambia de estrategia con la que tiene. El problema es que no revisa su plan.' },
-        { text: 'La memoria: no recuerda las búsquedas anteriores.', why: 'Las cuatro búsquedas y sus resultados están en el historial que recibe, así que los ve. Lo que no hace es sacar conclusiones de ellos.' },
-        { text: 'La planificación y la reflexión.', correct: true, why: 'Reflexionar es detectar que el plan no funciona y cambiarlo, como en el ejemplo del libro: si Google y arXiv no bastan, el agente añade otras fuentes.' },
+        { text: 'Las herramientas: le falta una búsqueda mejor.', why: 'Puede que una base de datos académica ayudase, pero el agente ni siquiera cambia de estrategia con la herramienta que ya tiene. El problema es que no revisa su plan.' },
+        { text: 'La memoria: no recuerda las búsquedas anteriores.', why: 'Las cuatro búsquedas y sus resultados están en el historial que recibe. Los ve, pero no saca conclusiones de ellos.' },
+        { text: 'La planificación y la reflexión: no corrige su plan.', correct: true, why: 'Reflexionar es detectar que el plan no funciona y cambiarlo. Con cuatro búsquedas inútiles en el historial, el agente debería probar otra consulta u otra fuente, o decir que no encuentra la información, en vez de repetir lo mismo.' },
         { text: 'El entorno: la web no tiene la información.', why: 'Quizá no la tenga, pero un buen agente lo detectaría y lo diría o cambiaría de fuente en lugar de repetir búsquedas hasta el límite.' },
       ],
     },
     {
-      question: 'Tu empresa quiere un agente de soporte que corra dentro de su propio backend en Python, con sus herramientas y su base de datos. ¿Qué tipo de harness eliges según la taxonomía del libro?',
+      question: 'Tu empresa quiere un agente de soporte que corra dentro de su propio backend en Python, con sus herramientas y su base de datos. ¿Qué tipo de harness eliges, según la clasificación de Grootendorst y Alammar?',
       options: [
-        { text: 'Uno de terminal, como Claude Code o Codex CLI.', why: 'Son harnesses para que una persona trabaje con un agente en su terminal, no para integrarlo en tu servicio.' },
-        { text: 'Una biblioteca de código, como LangGraph.', correct: true, why: 'LangGraph, Smolagents o Pydantic AI: escribes tu agente contra su API y lo despliegas donde quieras, con tus herramientas. También puedes escribir el harness desde cero, como en el módulo 4.' },
-        { text: 'Uno alojado, como Manus.', why: 'Un harness alojado corre en la nube de otro como producto; no vive en tu backend ni ve tu base de datos.' },
-        { text: 'Un asistente personal, como OpenClaw.', why: 'Es un asistente persistente para una persona, con acceso a su correo y sus archivos, no un componente de tu producto.' },
+        { text: 'Uno de terminal, como Claude Code o Codex CLI.', why: 'Sirven para que una persona trabaje con un agente desde su terminal. Para meter el agente en tu servicio tienes que escribirlo en tu código.' },
+        { text: 'Una biblioteca de código, como LangGraph.', correct: true, why: 'Con LangGraph, Smolagents o Pydantic AI escribes el agente en tu propio código con las funciones de la biblioteca. Después lo despliegas donde quieras, con tus herramientas. También puedes escribir el harness desde cero, como en el módulo 4.' },
+        { text: 'Uno alojado, como Manus.', why: 'Un harness alojado es un producto que corre en la nube de su proveedor, fuera de tu backend.' },
+        { text: 'Un asistente personal, como OpenClaw.', why: 'Es un asistente persistente al servicio de una persona, con acceso a su correo y sus archivos. Tu backend necesita un agente integrado en su propio código.' },
       ],
     },
     {
       question: 'El agente de soporte puede consultar pedidos, cotizar envíos y emitir reembolsos. ¿Dónde pones la aprobación humana?',
       options: [
-        { text: 'Antes de cada llamada a herramienta, para estar seguros.', why: 'Aprobar consultas de solo lectura no protege de nada y acostumbra a aprobar sin leer, también cuando llega el reembolso.' },
-        { text: 'En el harness, justo antes de ejecutar emitir_reembolso.', correct: true, why: 'Es la única acción con coste que no se deshace sola. El harness la detiene, enseña el importe y el pedido, y no la ejecuta hasta que alguien la aprueba, diga lo que diga el modelo.' },
-        { text: 'Al final, revisando la respuesta que el agente da al cliente.', why: 'Cuando revisas la respuesta, el reembolso ya está hecho.' },
-        { text: 'En el prompt de sistema, con una instrucción clara.', why: 'Una instrucción es una sugerencia para el modelo, no una garantía. La guarda tiene que estar en el código que ejecuta la herramienta.' },
+        { text: 'En el harness, antes de cada consulta, para revisar también las acciones de solo lectura.', why: 'Aprobar consultas de solo lectura no protege de nada y acostumbra a aprobar sin leer, también cuando llega el reembolso.' },
+        { text: 'En el harness, justo antes de ejecutar emitir_reembolso.', correct: true, why: 'Es la única acción con coste que no se deshace sola. El harness la detiene, muestra el importe y el pedido, y no la ejecuta hasta que alguien la aprueba, diga lo que diga el modelo.' },
+        { text: 'En la interfaz, al final, antes de mostrar al cliente la respuesta del agente.', why: 'Cuando revisas la respuesta, el reembolso ya está hecho.' },
+        { text: 'En el prompt de sistema, antes de que el modelo proponga el reembolso al cliente.', why: 'El modelo puede saltarse una instrucción, por clara que sea. La comprobación tiene que estar en el código que ejecuta la herramienta.' },
       ],
     },
     {
       question: 'Con una tarea que cabe en un contexto y en un conjunto de diez herramientas, ¿por qué no repartirla entre varios agentes «por si acaso»?',
       options: [
-        { text: 'Porque el orquestador tendría que cargar igualmente las diez herramientas.', why: 'El orquestador no necesita las herramientas de los subagentes: les delega subtareas. Lo que pesa en contra es el coste y la complejidad de repartir.' },
-        { text: 'Porque cuestan más llamadas y son más difíciles de evaluar y observar.', correct: true, why: 'Es la lista de costes del libro: más complejidad, más llamadas y más trabajo para evaluar y observar, sin un beneficio que lo compense. Varios agentes compensan cuando la tarea se parte en subtareas distintas, paralelas o con demasiadas herramientas para uno solo.' },
-        { text: 'Porque un orquestador siempre es más lento que un solo agente.', why: 'Con subtareas en paralelo puede ser más rápido. El argumento en contra es el coste y la complejidad, no la velocidad.' },
-        { text: 'Porque varios agentes solo compensan si cada uno usa un modelo distinto.', why: 'Pueden usar el mismo modelo. El libro sugiere dar el más capaz al orquestador, pero no es obligatorio, y no es lo que decide si repartir compensa.' },
+        { text: 'Porque el orquestador tendría que cargar igualmente las diez herramientas y compartir su contexto.', why: 'El orquestador delega las subtareas y no necesita las herramientas de los subagentes. Lo que pesa en contra es el coste y la complejidad de repartir.' },
+        { text: 'Porque cuestan más cómputo y son más difíciles de evaluar y observar.', correct: true, why: 'Son los costes que señalan Grootendorst y Alammar: más complejidad, más gasto de cómputo y más trabajo para evaluar y observar el sistema. Aquí no hay un beneficio que los compense. Varios agentes compensan cuando la tarea se parte en subtareas distintas, paralelas o con demasiadas herramientas para uno solo.' },
+        { text: 'Porque un orquestador siempre es más lento y cada agente necesita otro modelo.', why: 'Con subtareas en paralelo puede ser más rápido, y varios agentes pueden usar el mismo modelo. El argumento en contra es el coste y la complejidad.' },
+        { text: 'Porque varios agentes solo compensan con modelos distintos y no se pueden evaluar juntos.', why: 'Pueden usar el mismo modelo, y el sistema completo también se puede evaluar. La elección del modelo no decide si repartir compensa.' },
       ],
     },
   ]}
@@ -203,10 +244,16 @@ Un criterio que funciona bien es clasificar las herramientas por lo que cuesta d
 
 <Sources
   items={[
-    { title: 'Agentless: Demystifying LLM-based Software Engineering Agents', by: 'Xia y otros, 2024', url: 'https://arxiv.org/abs/2407.01489', note: 'El flujo fijo de tres fases para resolver issues.' },
-    { title: 'Fully Autonomous AI Agents Should Not be Developed', by: 'Mitchell y otros, 2025', url: 'https://arxiv.org/abs/2502.02649', note: 'La postura contraria a la autonomía total que recoge el libro.' },
-    { title: 'Artificial Intelligence: A Modern Approach, 4.ª edición', by: 'Russell y Norvig', url: 'https://aima.cs.berkeley.edu/', note: 'La definición de agente con entorno, sensores y actuadores.' },
-    { title: 'Building effective agents', by: 'Anthropic, diciembre de 2024', url: 'https://www.anthropic.com/research/building-effective-agents', note: 'La distinción entre flujos con caminos predefinidos y agentes que dirigen su propio proceso, y el «LLM aumentado».' },
-    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro. El capítulo 1 define el agente, su anatomía, la escala de autonomía y la taxonomía de harnesses.' },
+    { title: 'An Illustrated Guide to AI Agents: Concepts and Code for Building Agents with LLMs, Tools, and Memory', by: 'Maarten Grootendorst y Jay Alammar, O’Reilly, 2026', url: 'https://www.oreilly.com/library/view/an-illustrated-guide/9798341662681/', note: 'De aquí vienen la definición de trabajo de agente y su traducción de las piezas clásicas, la escala de autonomía y la regla «objetivo claro, camino incierto», los costes de usar varios agentes, la clasificación de harnesses y las ideas sobre guardarraíles y autonomía responsable.' },
+    { title: 'Artificial Intelligence: A Modern Approach, 4.ª edición', by: 'Russell y Norvig, 2020', url: 'https://aima.cs.berkeley.edu/', note: 'La definición de agente con entorno, sensores y actuadores (capítulo 2).' },
+    { title: 'Building effective agents', by: 'Schluntz y Zhang, 2024', url: 'https://www.anthropic.com/research/building-effective-agents', note: 'La distinción de Anthropic entre workflows con caminos predefinidos y agentes que dirigen su propio proceso, el coste en latencia y dinero de los agentes y el consejo de empezar por la solución más simple.' },
+    { title: 'How we built our multi-agent research system', by: 'Hadfield y otros, 2025', url: 'https://www.anthropic.com/engineering/built-multi-agent-research-system', note: 'El sistema de investigación con varios agentes de Anthropic: cuántos tokens más gastan un agente y varios agentes frente a un chat, y qué tareas encajan mal con varios agentes.' },
+    { title: 'Agentless: Demystifying LLM-based Software Engineering Agents', by: 'Xia y otros, 2024', url: 'https://arxiv.org/abs/2407.01489', note: 'El flujo fijo de tres fases para resolver incidencias de GitHub, sus resultados en SWE-bench Lite y cómo elige entre los 40 parches candidatos.' },
+    { title: 'Tool use with Claude', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview', note: 'El modelo devuelve una llamada estructurada que ejecuta tu aplicación, o Anthropic en el caso de sus herramientas de servidor, como la búsqueda web.' },
+    { title: 'Using the Messages API', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/build-with-claude/working-with-messages', note: 'La API no guarda estado: cada petición lleva la conversación completa.' },
+    { title: 'Tool search tool', by: 'Anthropic, documentación de la API', url: 'https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool', note: 'Cuántos tokens ocupan las definiciones de herramientas en una configuración real y a partir de cuántas herramientas el modelo elige peor.' },
+    { title: 'Not what you’ve signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection', by: 'Greshake y otros, 2023', url: 'https://arxiv.org/abs/2302.12173', note: 'Instrucciones escondidas en los datos que lee una aplicación con LLM, capaces de decidir qué otras APIs llama.' },
+    { title: 'Making Claude Code more secure and autonomous with sandboxing', by: 'Dworken y Weller-Davies, 2025', url: 'https://www.anthropic.com/engineering/claude-code-sandboxing', note: 'La fatiga de aprobación: quien aprueba sin parar deja de mirar lo que aprueba.' },
+    { title: 'Fully Autonomous AI Agents Should Not be Developed', by: 'Mitchell y otros, 2025', url: 'https://arxiv.org/abs/2502.02649', note: 'La postura contraria a la autonomía total que recogen Grootendorst y Alammar (2026).' },
   ]}
 />

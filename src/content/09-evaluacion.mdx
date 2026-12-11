@@ -9,131 +9,157 @@ import { PassKLab } from '@/widgets/evaluacion/PassKLab'
 <Objectives
   items={[
     'Calcular pass@k y pass^k a partir de ensayos repetidos y usarlos para elegir qué modelo pones en producción.',
-    'Elegir el evaluador según el tipo de salida: coincidencia exacta, comprobación programática o juez LLM con rúbrica.',
-    'Detectar el sesgo de posición de un juez LLM y neutralizarlo juzgando en los dos órdenes.',
+    'Elegir el evaluador según el tipo de salida: coincidencia exacta, comprobación programática o LLM como juez con rúbrica.',
+    'Detectar el sesgo de posición de un LLM como juez y neutralizarlo juzgando en los dos órdenes.',
     'Leer una cifra de benchmark preguntando qué harness, cuántas ejecuciones, quién la midió y a qué coste.',
   ]}
 />
 
-En el módulo 4 acabaste leyendo trayectorias para depurar un agente. Eso sirve para un fallo concreto. Para saber si el agente funciona, y si sigue funcionando después de cambiar el prompt, el modelo o una herramienta, necesitas medirlo. Sin medidas, cada cambio es una apuesta: «parece que va mejor» no distingue una mejora de una ejecución con suerte.
+En el [módulo 4](#/modulo/el-harness) leías la **trayectoria** del bucle del agente. Incluye la secuencia completa de mensajes, llamadas a herramientas y resultados de una ejecución. Te permitía depurar un fallo concreto. Una llamada a herramienta es el nombre de una función y sus argumentos, que el modelo escribe para que tu código la ejecute ([módulo 3](#/modulo/llamadas-a-herramientas)). Los tokens, los trozos de texto con los que trabaja el modelo y por los que se cobra, están en el [módulo 2](#/modulo/lo-que-ve-el-modelo).
 
-Evaluar un agente es evaluar un sistema entero: modelo, harness, herramientas y datos. Cambia cualquiera de ellos y la cifra cambia.
+Para saber si el agente funciona, y si sigue funcionando después de cambiar el prompt, el modelo o una herramienta, tienes que medirlo. Sin medidas, «parece que va mejor» no distingue una mejora de una ejecución con suerte.
+
+La **evaluación** consiste en comprobar con casos concretos si el agente hace bien su trabajo. Una **eval** es un conjunto de casos, cada uno con su forma de puntuar, que ejecutas contra el agente para obtener una cifra. La cifra corresponde al sistema entero, incluido el LLM (*large language model*, modelo de lenguaje grande) que decide, las herramientas, los datos y el harness. El harness es el código que rodea al modelo. Le envía el historial, ejecuta sus llamadas y decide cuándo parar. Un cambio en cualquiera de esas piezas cambia la cifra.
 
 ## Cuatro cosas que se miden por separado
 
-- **Resultado.** ¿Se hizo la tarea? No «¿suena bien la respuesta?», sino «¿se envió el correo, se actualizó el pedido, pasan los tests?».
-- **Trayectoria.** ¿Fueron razonables los pasos? Un agente puede acertar adivinando, con diez llamadas donde bastaba una o pensando tres minutos antes de la única llamada necesaria. Las tres trayectorias aprueban si solo miras el resultado, y las tres son problemas distintos.
-- **Fiabilidad.** ¿Sale bien siempre? Los modelos son estocásticos: la misma tarea puede salir bien hoy y mal mañana.
-- **Seguridad.** ¿Evita hacer daño cuando un usuario malintencionado lo intenta, cuando lee datos manipulados o cuando se equivoca solo? Lo verás en el módulo 10.
+Grootendorst y Alammar (2026), en *An Illustrated Guide to AI Agents*, separan cuatro preguntas sobre un agente, y cada una pide su propia medida:
 
-Junto a cada una, el **coste**: tokens, latencia y dinero por tarea. Veinte puntos más de acierto a diez veces el coste no son claramente mejores.
+- El resultado, si se hizo la tarea. Se comprueba en lo que el agente cambió: el correo enviado, el pedido actualizado, los tests que pasan.
+- La trayectoria, si los pasos fueron razonables. Imagina tres ejecuciones del asistente de envíos que contestan «6,90 € y 2 días» a la pregunta por el envío del pedido P-88213 a Valencia. La primera da la cifra sin llamar a `cotizar_envio` y acierta por suerte. La segunda llama diez veces a las herramientas cuando bastaban dos. La tercera hace las dos llamadas justas después de tres minutos de razonamiento, el texto que un modelo genera para pensar antes de actuar ([módulo 6](#/modulo/razonar-planificar-corregir)). Las tres aprueban si solo miras el resultado, y cada una tiene un problema distinto.
+- La **fiabilidad**, si sale bien siempre. Los modelos son estocásticos (eligen cada token con algo de azar), y la misma tarea puede salir bien hoy y mal mañana.
+- La seguridad, si evita hacer daño cuando un usuario malintencionado lo intenta, cuando lee datos manipulados o cuando se equivoca por su cuenta. Lo verás en el [módulo 10](#/modulo/seguridad-y-agentes-de-codigo).
+
+A las cuatro se suma el **coste** por tarea, en tokens, en latencia (el tiempo que tarda en responder) y en dinero. Según los mismos autores, subir la puntuación un 20 % gastando diez veces más tokens o más tiempo no es claramente mejor.
 
 <Aside kind="libro">
-  El libro insiste en que la evaluación es una de las partes más descuidadas del desarrollo de agentes: los equipos se fían de pruebas manuales y de la intuición demasiado tiempo, y después no pueden confirmar una mejora ni encontrar una regresión. Propone pasar de evaluar solo la salida final a evaluar también los pasos intermedios.
+  La evaluación es una de las partes del desarrollo de agentes en las que menos se invierte. Los equipos se fían de las pruebas a mano y de la intuición durante demasiado tiempo. Después no pueden confirmar que un cambio mejora el agente ni encontrar qué lo ha empeorado. También proponen evaluar los pasos intermedios que llevaron a la respuesta final.
 </Aside>
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
-  Con los precios estándar por millón de tokens de OpenAI, una tarea de 30.000 tokens de entrada y 2000 de salida cuesta 0,32 $ con GPT-6.2 Astra (8 $ de entrada, 40 $ de salida) y 0,08 $ con GPT-6.2 Sol (2 $ y 10 $). Si ejecutas cada tarea de tu eval diez veces para medir la fiabilidad, multiplica por diez. Pon ese número al lado del porcentaje de acierto.
+  OpenAI da los precios estándar por millón de tokens. Distingue los de entrada (el prompt que envías) y los de salida (los que genera el modelo). Con esos precios, una tarea de 30.000 tokens de entrada y 2000 de salida cuesta 0,32 $ con GPT-6.2 Astra (8 $ de entrada, 40 $ de salida). Con GPT-6.2 Sol (2 $ y 10 $), cuesta 0,08 $. Si ejecutas cada tarea de tu eval diez veces para medir la fiabilidad, el coste se multiplica por diez. El total es 3,20 $ y 0,80 $. Pon ese coste al lado del porcentaje de acierto.
 </Aside>
 
 ## Una cifra de benchmark es de un modelo con un harness
 
-Un benchmark es un conjunto fijo de tareas, un procedimiento para intentarlas y una métrica que lo resume todo en un número. En SWE-bench Verified, por ejemplo, el agente recibe una issue real de GitHub y el repositorio, escribe un parche, y la tarea cuenta como resuelta si pasan unos tests ocultos que ya existían en el proyecto.
+Un **benchmark** es una eval pública y estandarizada, pensada para comparar modelos o agentes con la misma vara. Tiene un conjunto fijo de tareas, un procedimiento para intentarlas y una métrica que lo resume todo en un número. En SWE-bench (Jimenez y otros, 2023), por ejemplo, el agente recibe una issue real de GitHub (el aviso de un fallo abierto en un proyecto de código) y el repositorio. Después escribe un parche. La tarea cuenta como resuelta si pasan los tests que los desarrolladores añadieron al arreglar esa issue (el agente no los ve) y siguen pasando los que ya funcionaban antes. SWE-bench Verified es un subconjunto de 500 tareas. 93 programadores revisaron cada una a mano para descartar problemas en el enunciado o en los tests (OpenAI, 2024).
 
-El procedimiento incluye el harness: cómo se construye el prompt, cómo se parsean las llamadas a herramientas, qué se reintenta y cómo se gestiona el historial. Todo eso mueve la cifra con el modelo fijo.
+El procedimiento incluye el harness, que decide cómo se construye el prompt, cómo se parsean las llamadas a herramientas, qué se reintenta y cómo se gestiona el historial. Con el modelo fijo, cambiar el harness cambia la cifra. SWE Atlas (Raghavendra y otros, 2026), un benchmark de tareas de programación que van más allá de arreglar issues, midió cuánto.
 
 <Predict
   id="evaluacion-harness-ranking"
-  question="Con el harness de su fabricante, el modelo X resuelve más tareas que el modelo Y en un benchmark de programación. Ejecutas los dos en un harness mínimo común, que solo les da una terminal. ¿Qué esperas?"
+  question="Con el harness de su fabricante, el modelo X resuelve más tareas que el modelo Y en un benchmark de programación. Ejecutas los dos en un harness mínimo común, que solo les deja escribir órdenes en una terminal. ¿Qué esperas?"
   options={[
-    'X sigue por delante con la misma ventaja: el harness suma lo mismo a los dos.',
-    'El orden entre los dos puede invertirse.',
-    'Las cifras no cambian: el benchmark mide el modelo.',
+    'X sigue por delante con la misma ventaja, porque el harness suma lo mismo a los dos.',
+    'Los dos bajan, cada uno una cantidad distinta, y la ventaja de X se reduce o se invierte.',
+    'Las cifras no cambian, porque el benchmark mide el modelo y no el harness.',
     'Los dos bajan lo mismo, porque pierden las mismas herramientas.',
   ]}
   answer={1}
 >
-  SWE Atlas (2026) ejecuta cada modelo en el harness de su fabricante (Codex CLI, Claude Code, Gemini CLI) y en mini-SWE-agent, que solo da acceso a bash, precisamente para separar el modelo del andamiaje. Las cifras cambian entre los dos montajes y el orden de los mejores modelos puede invertirse. Un harness está ajustado a su modelo: el prompt, el formato de las herramientas y la gestión del contexto ayudan más a uno que a otro.
+  SWE Atlas ejecuta los mejores modelos en el harness de su fabricante (Codex CLI de OpenAI, Claude Code de Anthropic y Gemini CLI de Google). Varios también pasan por mini-SWE-agent, que solo les da la terminal (bash), para separar el rendimiento del modelo de lo que aporta el harness. Con el suyo, GPT-5.4 resuelve el 43,5 % y Claude Opus 4.7, el 41,9 %. En mini-SWE-agent bajan a 38,0 % y 38,9 %. GPT-5.4 pierde 5,5 puntos. Opus 4.7 pierde 3. El orden se invierte. La diferencia entre los dos queda dentro del margen de error del artículo, unos 3 puntos. Los autores de Terminal-Bench (Merrill y otros, 2026) apuntan una causa probable. Muchos harnesses se diseñan para acomodar las tendencias de ciertos modelos. Esto ocurre sobre todo cuando una misma empresa hace el modelo y el harness.
 </Predict>
 
-Por eso, ante cualquier cifra, pregunta:
+Ante cualquier cifra de benchmark, hazte estas preguntas, adaptadas de las que proponen Grootendorst y Alammar (2026):
 
-1. **¿Cómo se puntuó?** Tests deterministas o un juez LLM, con sus sesgos. El mismo benchmark da números distintos con montajes distintos.
-2. **¿Hay crédito parcial?** Puede esconder un agente que casi nunca termina la tarea entera.
-3. **¿Con qué harness?** Compara solo cifras del mismo harness y la misma variante.
-4. **¿Una ejecución o muchas?** Una sola puede ser suerte. Busca varias ejecuciones con su dispersión, o pass@k y pass^k.
-5. **¿Estaba el benchmark en los datos de entrenamiento?** La contaminación convierte memoria en «capacidad», y solo se puede comprobar en modelos abiertos que publican sus datos.
-6. **¿Quién lo midió?** Las cifras que publica el propio laboratorio merecen más escrutinio que una réplica independiente. Y las clasificaciones independientes también se pueden manipular.
-7. **¿Se ajustaron los prompts o el andamiaje al benchmark?** Si llevan recuperación, herramientas o verificación hechas a medida, no esperes lo mismo en tu despliegue.
-8. **¿Está saturado?** Por encima de un 85 % aproximadamente, las diferencias son ruido.
-9. **¿Qué subconjunto o variante?** GPQA y GPQA Diamond, o MMLU y MMLU-Pro, no tienen la misma dificultad.
-10. **¿Cuánto costó?** Tokens, tiempo y dinero, que muchas veces ni se publican.
+1. ¿Cómo se puntuó? Con tests deterministas, que dan siempre el mismo veredicto, o con un LLM como juez, otro modelo que puntúa las respuestas y tiene sus propios sesgos (lo ves más abajo, en «Los sesgos del juez»). El mismo benchmark da números distintos con formas de puntuar distintas.
+2. ¿Puntúa las tareas hechas a medias? Si un agente que completa cuatro de cinco pasos se lleva 0,8 puntos (la **puntuación parcial**, *partial credit*), la media puede esconder un agente que casi nunca termina la tarea entera.
+3. ¿Con qué harness? Compara solo cifras obtenidas con el mismo harness y la misma variante del benchmark.
+4. ¿Una ejecución o muchas? Una sola puede ser suerte. Busca varias ejecuciones con su dispersión, o las métricas pass@k y pass^k, que se explican más abajo, en «Fiabilidad».
+5. ¿Estaba el benchmark en los datos de entrenamiento? Si el modelo vio las preguntas al entrenarse (la **contaminación**), la cifra mide lo que recuerda y no lo que sabe hacer. Solo puedes descartarla con seguridad si el proveedor publica los datos de entrenamiento y puedes inspeccionarlos. En modelos cerrados, Golchin y Surdeanu (2023) proponen detectar indicios sin acceder a esos datos. El método da al modelo el principio de un ejemplo del benchmark y comprueba si completa el resto casi palabra por palabra. Una coincidencia apunta a posible contaminación. La ausencia de coincidencias no permite descartarla.
+6. ¿Quién lo midió? Las cifras que publica la empresa que entrena el modelo merecen más escrutinio que una réplica independiente. Las clasificaciones públicas también se distorsionan. En Chatbot Arena, por ejemplo, los usuarios comparan las respuestas de dos modelos y votan la mejor. Unos pocos proveedores prueban allí en privado muchas variantes antes de publicar y pueden retirar las puntuaciones que no les convienen (Singh y otros, 2025).
+7. ¿Se preparó el sistema a medida del benchmark? Puede que los prompts se escribieran pensando en ese benchmark. El harness también puede llevar piezas hechas a medida, como herramientas propias, un paso que verifica la respuesta o una búsqueda de documentos que se añaden al prompt (el RAG del [módulo 5](#/modulo/memoria-y-contexto)). En ese caso, no esperes lo mismo en tu despliegue.
+8. ¿Está saturado? Cuando los mejores modelos rozan el techo, quedan pocas tareas por fallar, y una diferencia de un par de puntos son unas pocas tareas que pueden cambiar de una ejecución a otra. Grootendorst y Alammar (2026) sitúan ese punto hacia el 85 % de acierto.
+9. ¿Qué subconjunto o variante? GPQA son 448 preguntas de biología, física y química de nivel de posgrado. GPQA Diamond se queda con las 198 que acertaron los dos expertos que las validaron y falló la mayoría de los no expertos (Rein y otros, 2023). MMLU es un examen de opción múltiple de 57 materias (Hendrycks y otros, 2020), y MMLU-Pro sube las opciones de cuatro a diez y añade preguntas de razonamiento. Con MMLU-Pro, la precisión de los modelos baja entre un 16 % y un 33 % (Wang y otros, 2024).
+10. ¿Cuánto costó? Tokens, tiempo y dinero, que muchas veces ni se publican.
 
 <Aside kind="libro">
-  Las preguntas vienen del libro, que añade una regla para elegir modelo para un agente: da más peso a los benchmarks agénticos (SWE-bench, Terminal-Bench, τ-⁠bench, OSWorld, GAIA) que a los de examen como MMLU o GPQA, que miden sobre todo el modelo y no el uso de herramientas en varios pasos. Y si la carrera está reñida en un benchmark saturado, ejecuta tu propia eval.
+  Para elegir el modelo de un agente, dan más peso a los benchmarks agénticos, en los que el modelo usa herramientas durante varios pasos, que a los de examen. Estos, como MMLU o GPQA, miden sobre todo el modelo. Y si la carrera está reñida en un benchmark saturado, recomiendan ejecutar tu propia eval.
 </Aside>
+
+Los benchmarks agénticos que mencionan Grootendorst y Alammar son estos:
+
+- SWE-bench, el de las issues de GitHub que has visto arriba.
+- Terminal-Bench (Merrill y otros, 2026) propone tareas en una terminal, como configurar un sistema antiguo o reimplementar un artículo de investigación, cada una en su propio contenedor y con tests que comprueban el resultado. La versión 2.0 tiene 89 tareas.
+- τ-⁠bench (Yao y otros, 2024) plantea conversaciones de atención al cliente de una tienda y de una aerolínea. Otro modelo hace de usuario, y el agente tiene herramientas de la empresa y normas que debe seguir.
+- OSWorld (Xie y otros, 2024) reúne 369 tareas en un ordenador real, con aplicaciones web y de escritorio, archivos y flujos que pasan por varias aplicaciones.
+- GAIA (Mialon y otros, 2023) consiste en 466 preguntas del mundo real que exigen razonar, buscar en la web y usar herramientas.
 
 ## Elegir el evaluador según la salida
 
-Un evaluador (*scorer*) decide si una salida es correcta. Hay tres familias, y se eligen por el tipo de salida, no por costumbre:
+Cada caso de una eval necesita un **evaluador** (*scorer*), la pieza que decide si la salida del agente es correcta. Grootendorst y Alammar (2026) lo eligen según el tipo de salida:
 
 | Salida | Evaluador | Ejemplo | Cuidado |
 | --- | --- | --- | --- |
 | Un valor único | Coincidencia exacta | El precio de un envío, la letra de una respuesta de opción múltiple | `6,90 €`, `6.90` y `6,90` no coinciden. Fija el formato en el prompt y normaliza antes de comparar. |
-| Algo con propiedades comprobables | Comprobación programática | JSON válido, una función con sus tests, un parche que hace pasar tests que antes fallaban | Solo comprueba lo que sabes codificar: un validador por propiedad. |
-| Texto abierto | Juez LLM con rúbrica | La respuesta a una reclamación, un resumen, un informe | El juez tiene sesgos. Dale la referencia y criterios con niveles definidos. |
+| Algo con propiedades comprobables | Comprobación programática | JSON válido, una función con sus tests, un parche que hace pasar tests que antes fallaban | Solo detecta los fallos que hayas sabido escribir en código, y cada propiedad necesita su propio validador. |
+| Texto abierto | LLM como juez con rúbrica | La respuesta a una reclamación, un resumen, un informe | El juez tiene sesgos. Dale una respuesta de referencia y una rúbrica, como la de más abajo. |
 
-El orden de preferencia es ese: comprobación programática si la propiedad se puede verificar, que es rápida, barata y objetiva; juez con rúbrica si no; juez libre como último recurso. Y personas para validar a los jueces y para los casos más difíciles.
+Los mismos autores recomiendan la comprobación programática siempre que la propiedad se pueda verificar. Es rápida, barata y objetiva. Para el texto abierto queda el juez, mejor con rúbrica que sin ella. Las personas son la referencia para validar cualquier método automático. Comprueban a los jueces en una muestra y deciden los casos más difíciles.
+
+Una **rúbrica** da al juez varios criterios, cada uno con niveles definidos, en vez de preguntarle «¿es buena?». La pregunta es «Mi pedido llega tarde, ¿qué hago?» y la referencia dice «Abrir una reclamación desde “Mis pedidos”; se responde en 48 horas». Esta sería una rúbrica de dos criterios:
+
+| Criterio | 0 | 1 | 2 |
+| --- | --- | --- | --- |
+| Corrección | Indica un procedimiento que no existe o contradice la referencia | Dice que reclame, pero no dónde o no cuándo le responderán | Dice que reclame desde «Mis pedidos» y que la respuesta llega en 48 horas |
+| Tono | Culpa al cliente o le promete algo que la referencia no dice, como una fecha de entrega | Correcto pero seco | Reconoce el retraso y no promete nada que la tienda no haya dicho |
+
+Como el juez puntúa cada criterio por separado, cuando una versión del agente baja ves si ha fallado en la información o en el trato.
 
 <Aside kind="libro">
-  El libro muestra lo que pasa con un juez sin rúbrica. Ante una pregunta cuya respuesta esperada era «good», el agente contestó «Happiness (o, en sentido amplio, el mayor bien)». La versión de opción múltiple separa «good» de «happiness», pero el juez le dio un 1,0 porque «good» aparecía en algún sitio. En el mismo conjunto de preguntas, la tasa de acierto pasó de 0,33 con coincidencia exacta a 0,80 con el juez, sobre todo por indulgencia y crédito parcial.
+  Sin rúbrica, el juez es indulgente. En un experimento, convirtieron en preguntas abiertas tres preguntas de un examen de opción múltiple y pidieron al juez una nota de 0 a 1 comparando la respuesta del agente con la esperada. El juez puso la nota máxima a una respuesta que elegía otra opción y solo mencionaba la esperada de pasada, y dio notas intermedias a respuestas que se acercaban. La puntuación media subió de 0,33 con coincidencia exacta a 0,80 con el juez.
 </Aside>
 
-En una tarea de varios pasos, el titular es el éxito completo: sí o no. Una devolución en la que el agente localiza el pedido, comprueba la política, calcula el importe y genera la etiqueta, pero no emite el reembolso, ha completado cuatro de cinco pasos y el cliente sigue sin su dinero. Publica el crédito parcial aparte, como diagnóstico.
+En el asistente de envíos, un juez sin rúbrica aprobaría «Entre 6,90 y 7,40 €, según el destino» ante la referencia «6,90 €». La cifra aparece. La rúbrica incluye el criterio «da un único precio, el del destino por el que se pregunta». Esa respuesta no lo cumple.
+
+Grootendorst y Alammar (2026) también piden que, en una tarea de varios pasos, el titular sea el éxito completo, que solo admite un sí o un no. Si en una devolución el agente localiza el pedido, comprueba la política, calcula el importe y genera la etiqueta, pero no emite el reembolso, ha completado cuatro de cinco pasos. El cliente sigue sin su dinero. Publica la puntuación parcial aparte, como diagnóstico de dónde se para el agente.
 
 ## Los sesgos del juez
 
-Un juez LLM es otro modelo que puntúa una salida o elige la mejor de dos. Es la forma de evaluar texto abierto a escala, miles de comparaciones sin cansarse, y tiene sesgos conocidos: prefiere lo que suena seguro, prefiere lo que escribe su propia familia de modelos y da notas distintas a entradas parecidas. Hay otro que puedes comprobar tú mismo.
+El **LLM como juez** (*LLM-as-a-judge*) consiste en que otro modelo, el juez, puntúe una salida o elija la mejor de dos siguiendo unas instrucciones. Permite evaluar texto abierto a escala, con miles de comparaciones y sin cansancio. Zheng y otros (2023) vieron que GPT-4 como juez coincidía con las preferencias de las personas en más del 80 % de los casos, tanto como coinciden dos personas entre sí.
+
+El juez tiene sesgos. Grootendorst y Alammar (2026) recogen varios: prefiere lo que suena seguro aunque no sea correcto, da notas distintas a entradas parecidas y favorece las salidas de su propia familia de modelos. Panickssery y otros (2024) midieron este último sesgo con salidas del propio juez. Un modelo puntúa más alto lo que ha escrito él mismo. La preferencia crece cuanto mejor reconoce sus textos. El **sesgo de posición** lleva al juez a preferir una respuesta por el lugar en que aparece. Puedes comprobarlo tú mismo.
+
+Imagina que comparas dos versiones del asistente de envíos, la v1 que tienes en producción y una v2 con un prompt de sistema nuevo. Para cada pregunta de un cliente, el juez recibe las respuestas de las dos versiones y elige la mejor.
 
 <Predict
   id="evaluacion-juez-orden"
-  question="Un juez LLM compara 100 pares de respuestas de v1 y v2, siempre con la de v1 en primer lugar. Repites las 100 comparaciones con el orden intercambiado, sin tocar nada más. ¿Qué esperas?"
+  question="Un juez compara 100 pares de respuestas de v1 y v2, siempre con la de v1 en primer lugar. Repites las 100 comparaciones con el orden intercambiado, sin tocar nada más. ¿Qué esperas?"
   options={[
-    'El mismo veredicto en los 100 pares: el contenido no ha cambiado.',
+    'El mismo veredicto en los 100 pares, porque el contenido no ha cambiado.',
     'Veredictos distintos en una parte de los pares, con razonamientos igual de seguros.',
     'Veredictos distintos, y el razonamiento menciona el orden como motivo.',
-    'Veredictos distintos en todos los pares: el juez siempre elige la primera.',
+    'Veredictos distintos en todos los pares, porque el juez siempre elige la primera.',
   ]}
   answer={1}
 >
-  Muchos jueces favorecen una posición, a menudo la primera, cuando las dos respuestas están cerca; cuando una es claramente mejor, el veredicto suele aguantar el cambio. Por eso cambia una parte de los pares, no todos. El juez no recuerda la llamada anterior: cada petición es independiente. Y su razonamiento no delata el sesgo: justifica con la misma seguridad cualquiera de los dos veredictos. Compruébalo en el laboratorio.
+  Zheng y otros (2023) intercambiaron el orden de las respuestas en sus comparaciones. GPT-4 mantuvo el veredicto en el 65 % de los pares y Claude-v1, en el 24 %. Claude-v1 favorecía la primera posición en el 75 %. El sesgo pesa más cuando las respuestas vienen de modelos de nivel parecido y casi desaparece cuando uno es claramente mejor. En ese caso cambian algunos veredictos. Cada petición es independiente, así que el juez no recuerda la comparación anterior. Su razonamiento tampoco delata el sesgo. En otro contexto, Turpin y otros (2023) vieron que, cuando el orden de las opciones empuja a un modelo hacia una respuesta, su explicación la justifica sin mencionar el orden. Compruébalo en el simulador de abajo.
 </Predict>
 
-<Figure caption="Elige la pregunta 2 y cambia el orden: el veredicto se invierte y el razonamiento suena igual de seguro. Mira después el resumen de las seis preguntas con cada orden, y activa «Juzgar en los dos órdenes». El juez está guionizado con un sesgo de posición conocido; los reales también lo tienen, de un tamaño que no conoces.">
+El simulador enfrenta a v1 y v2 en seis preguntas de clientes del asistente de envíos. Para la pregunta que elijas, ves lo que recibe el juez y lo que contesta. El prompt de sistema (rol `system`) lleva sus instrucciones. En el mensaje de usuario (rol `user`) van la pregunta, la respuesta de referencia y las dos respuestas, numeradas 1 y 2 según el orden elegido (los roles se explican en el [módulo 2](#/modulo/lo-que-ve-el-modelo)). Debajo, una tabla da el veredicto de las seis preguntas con cada orden. Al activar «Juzgar en los dos órdenes» aparecen dos columnas más, el veredicto combinado y la etiqueta humana, que es lo que eligieron dos personas al comparar cada par.
+
+<Figure caption="Elige la pregunta 2 y cambia el orden. El veredicto se invierte y el razonamiento suena igual de seguro. Mira después el resumen de las seis preguntas con cada orden y activa «Juzgar en los dos órdenes». Este juez sigue un guion con un sesgo de posición conocido. Los jueces reales también lo tienen, pero no sabes de qué tamaño.">
   <JudgeBiasLab />
 </Figure>
 
 Con el mismo juez y las mismas respuestas, v2 gana 2 de 6 o 5 de 6 según el orden. Si tu eval siempre pone la versión nueva en segunda posición, el sesgo decide por ti si la publicas.
 
-Lo que reduce los sesgos:
+Grootendorst y Alammar (2026) proponen estas medidas contra los sesgos del juez. La línea final fija y la regla de contar como fallo lo que no se puede leer son del curso.
 
-- **Juzgar en los dos órdenes** y contar una victoria solo si se repite. Si el veredicto cambia, es un empate: el juez no sabe distinguirlas, y eso también es información.
-- **Un juez de otra familia** que la del agente. Si el agente usa `claude-sonnet-5-5`, un juez como `gpt-6.2-sol` no está juzgando salidas de su propia familia.
-- **Razonamiento escrito antes del veredicto**, con una línea final fija que tu código parsea. Si no se puede parsear, cuenta como fallo, nunca como acierto.
-- **Una rúbrica**: criterios con niveles definidos en vez de «¿es buena?». Reduce la preferencia por lo que suena seguro y te dice qué criterio falla.
-- **Varios jueces que votan**, para las decisiones que importan.
-- **Validar contra etiquetas humanas** en una muestra antes de fiarte del juez. En el laboratorio, juzgar en los dos órdenes coincide con las personas en 5 de 6 preguntas; un solo orden, en 3 o 4.
+- Juzgar cada par en los dos órdenes y contar una victoria solo si se repite. Si el veredicto cambia, es un empate, como proponen Zheng y otros (2023). Un empate dice que el juez no distingue las dos respuestas, y eso también es información.
+- Usar un juez de otra familia que la del agente. Si el agente usa Claude Sonnet 5.5 (`claude-sonnet-5-5`), un juez como GPT-6.2 Sol (`gpt-6.2-sol`) no está juzgando salidas de su propia familia.
+- Pedir un razonamiento escrito antes del veredicto. No quita el sesgo de posición, como acabas de ver, pero hace las notas más consistentes entre entradas parecidas y te deja leer en qué se basó el juez. El razonamiento termina con una línea fija que tu código parsea, como `Veredicto: 1`. Si no se puede parsear, cuenta como fallo, nunca como acierto.
+- Darle una rúbrica, como la de la reclamación de arriba. Reduce la preferencia por lo que suena seguro y te dice qué criterio falla.
+- Poner varios jueces que votan, para las decisiones que importan.
+- Validar el juez contra etiquetas humanas en una muestra antes de fiarte de él. En el simulador, juzgar en los dos órdenes coincide con las personas en 5 de 6 preguntas, y un solo orden, en 3 (v1 primero) o en 4 (v2 primero). Con los dos órdenes falla la pregunta 2. Las personas prefieren v2, pero la diferencia entre las respuestas es menor que el sesgo y el juez acaba en empate.
 
 <Aside kind="propia">
-  Fíjate en que un solo orden, con v2 primero, coincide con las personas en 4 de 6 preguntas. No es mejor juez: el sesgo favorece por casualidad a la versión que las personas prefieren. Por eso la validación con etiquetas humanas se hace sobre el procedimiento completo, con los dos órdenes, y no sobre la configuración que mejor sale.
+  Que v2 primero coincida con las personas más veces que v1 primero (4 frente a 3) no significa que el juez funcione mejor en ese orden. En estas seis preguntas, las personas prefieren v2 tres veces y v1 una. El sesgo da ventaja a la respuesta que va primera. Con v2 primero, esa ventaja y las preferencias humanas coinciden por casualidad. Otra muestra podría dar el resultado inverso. Valida con etiquetas humanas el procedimiento que vas a usar, el de los dos órdenes. No elijas el orden que más coincide.
 </Aside>
 
 ## Fiabilidad: pass@k y pass^k
 
-Los modelos son estocásticos: una ejecución por tarea no te dice si el agente acierta siempre o solo a veces. Para saberlo, ejecuta cada tarea *n* veces con temperatura mayor que cero y cuenta los aciertos *c*. Con esos dos números respondes a dos preguntas distintas:
-
-- **Capacidad:** ¿puede hacerlo alguna vez?
-- **Fiabilidad:** ¿lo hace siempre?
+Una ejecución por tarea no te dice si el agente acierta siempre o solo a veces. Ejecuta cada tarea *n* veces y cuenta los aciertos *c*. Cada ejecución es un **ensayo**. Repite con los mismos ajustes de modelo, muestreo y herramientas que usarás en producción. Así mides la fiabilidad de la configuración que vas a desplegar. Yao y otros (2024) separan dos preguntas al presentar τ-⁠bench. La **capacidad** es si el agente puede hacer la tarea alguna vez. La fiabilidad es si la hace siempre.
 
 <Predict
   id="evaluacion-agente-produccion"
@@ -146,63 +172,69 @@ Los modelos son estocásticos: una ejecución por tarea no te dice si el agente 
   ]}
   answer={2}
 >
-  Con un solo intento por cliente, lo que importa es que cada intento salga bien. B lo consigue casi siempre en tres tareas, y sabes cuáles son las otras tres: las mandas a una persona. Con A no hay ninguna tarea que puedas dejarle con confianza, porque es una moneda al aire en todas. El porcentaje medio (pass@1) es el mismo y no distingue los dos casos. pass^k, la probabilidad de que *k* intentos independientes en la misma tarea salgan todos bien, sí.
+  Con un solo intento por cliente, cada intento tiene que salir bien. B lo consigue casi siempre en tres tareas, y como sabes cuáles son las otras tres, las mandas a una persona. A no tiene ninguna tarea que puedas dejarle con confianza, porque en todas es una moneda al aire. El porcentaje medio (pass@1) es el mismo en los dos y no los distingue. Los distingue pass^k, la probabilidad de que *k* intentos independientes en la misma tarea salgan todos bien.
 </Predict>
 
 ### Las dos fórmulas
 
-**pass@k** es la probabilidad de que, al sacar *k* de los *n* ensayos, al menos uno haya salido bien. **pass^k** es la probabilidad de que hayan salido bien los *k*: estima la probabilidad de que *k* intentos independientes en la misma tarea salgan todos bien. Con C(a, b) el número de combinaciones de *a* elementos tomados de *b* en *b*:
+**pass@k** es la probabilidad de que, si eliges al azar *k* de los *n* ensayos, al menos uno haya salido bien. **pass^k** (se lee «pass hat k») es la probabilidad de que hayan salido bien los *k*. Si C(a, b) es el número de combinaciones de *a* elementos tomados de *b* en *b* (las formas de elegir *b* de *a* sin repetir ninguno), las fórmulas son estas:
 
 ```text
 pass@k = 1 − C(n − c, k) / C(n, k)      vale 1 si n − c < k
 pass^k = C(c, k) / C(n, k)              vale 0 si c < k
 ```
 
-La primera es el estimador sin sesgo del artículo de Codex (Chen y otros, 2021); la segunda la introdujo τ-⁠bench (Yao y otros, 2024). Las dos se calculan por tarea y después se hace la media sobre las tareas. Con *k* = 1 las dos valen *c* / *n*. Al subir *k*, pass@k nunca baja y pass^k nunca sube.
+En el asistente de envíos, la tarea «cotizar el envío del P-88213 a Valencia» se ejecuta *n* = 5 veces y sale bien *c* = 3. Hay C(5, 2) = 10 formas de elegir dos ensayos distintos. En C(3, 2) = 3 de ellas los dos salieron bien. Por tanto, pass^2 = 3 / 10 = 0,30. Solo hay una forma de elegir dos fallos, C(2, 2) = 1. Así, pass@2 = 1 − 1 / 10 = 0,90.
 
-<Figure caption="Mueve k de 1 a 10. En cada agente, pass@k (línea continua) sube y pass^k (discontinua) baja; la sombra entre las dos es la brecha de fiabilidad. Compara qué agente gana cada métrica y mira qué tareas explican la diferencia.">
+La fórmula de pass@k viene del artículo que presentó Codex, un modelo de OpenAI de 2021 entrenado para escribir código (Chen y otros, 2021). La de pass^k la propusieron los autores de τ-⁠bench (Yao y otros, 2024). Las dos se calculan por tarea y después se hace la media sobre las tareas. Con *k* = 1 las dos valen *c* / *n*. Al subir *k*, pass@k nunca baja y pass^k nunca sube.
+
+Las combinaciones eligen *k* ensayos distintos de los que hiciste, sin repetir ninguno. Elevar *c* / *n* a *k* equivale a sacar ensayos con reemplazo, como si el mismo ensayo pudiera contar dos veces, y en el ejemplo daría 0,6² = 0,36 en lugar de 0,30. Chen y otros llaman a su fórmula estimador sin sesgo, un término estadístico que no tiene que ver con los sesgos del juez. Quiere decir que, repetido muchas veces, el cálculo da en promedio el valor verdadero. La alternativa ingenua para pass@k, `1 − (1 − c/n)^k`, la descartan porque está sesgada.
+
+El simulador recupera los dos agentes de la predicción, que aciertan 30 de 60 ensayos cada uno, los de A repartidos por todas las tareas y los de B concentrados en tres. Muestra cada tarea con sus diez ensayos (un cuadro relleno es un acierto) y su pass@k y pass^k para el *k* que elijas, y debajo la curva de cada métrica según *k*.
+
+<Figure caption="Mueve k de 1 a 10. En cada agente, pass@k (línea continua) sube y pass^k (discontinua) baja. La sombra entre las dos es la brecha de fiabilidad. Compara qué agente gana cada métrica y mira qué tareas explican la diferencia.">
   <PassKLab />
 </Figure>
 
-Hacen falta muchos más ensayos que *k*. Con *n* = 2 y *k* = 2, un agente que acertó uno de los dos ensayos tiene pass@2 = 1: la fórmula dice que «siempre acierta alguna vez» con una sola prueba de que acierta. Con cien ensayos puedes informar de *k* = 4, 8, 16 o 32 con números estables.
+Hacen falta muchos más ensayos que *k*. Si aciertas uno de dos ensayos, pass@2 = 1 porque el único par observado incluye el acierto. La cifra se basa en poca evidencia. Si un tercer ensayo también falla, ya hay un par de dos fallos entre los tres pares posibles y pass@2 baja a 2/3. Grootendorst y Alammar (2026) ponen como ejemplo que, con cien ensayos por tarea, ya puedes informar de *k* = 4, 8, 16 o 32. Chen y otros (2021) usaron 200 ensayos por tarea para informar de valores de *k* de hasta 100.
 
-<Aside kind="libro">
-  El ejemplo del libro, con *n* = 100: un modelo con *c* = 85 tiene pass@1 = 0,85 y pass@2 = 0,98; otro con *c* = 45 tiene 0,45 y 0,70. Para el primero, pass^3 baja a 0,61 (este último cálculo es nuestro). Y un caso real: en SWE Atlas, GPT-5.4 y Opus 4.7 empatan en pass@1 = 40 en Codebase QnA, pero GPT-5.4 tiene pass^3 = 28 frente a 23. Opus 4.7, en cambio, tiene el pass@3 más alto de los diez modelos (60).
-</Aside>
+SWE Atlas muestra lo que se pierde mirando una sola métrica. Incluye una categoría, Codebase QnA, en la que el agente responde preguntas que haría un programador que llega a un proyecto nuevo, explorando el código y ejecutándolo. Ahí, GPT-5.4 con Codex CLI y Claude Opus 4.7 con Claude Code empatan con un 40 % de pass@1 (40,8 % y 40,3 %). Pero GPT-5.4 es más fiable, con un pass^3 del 28 % frente al 23 % de Opus 4.7. Opus 4.7, en cambio, tiene el pass@3 más alto de las diez combinaciones de modelo y harness del artículo, un 60 % (Raghavendra y otros, 2026). Como SWE Atlas hace tres ensayos por tarea, esas cifras de *k* = 3 cuentan directamente en qué parte de las tareas acertó al menos uno de los tres ensayos, o los tres.
 
 ### Qué número mirar para decidir
 
-- **Elegir un checkpoint durante el entrenamiento:** pass@k. Mide el techo de lo que el modelo puede hacer, y más entrenamiento puede convertir ese techo en aciertos.
-- **Elegir un modelo de un proveedor para desplegarlo tal cual:** pass^k y pass@1. Ese techo no lo vas a desbloquear tú.
+Grootendorst y Alammar (2026) dan una regla según lo que estés eligiendo:
+
+- Si eliges entre *checkpoints* de un modelo que estás entrenando, mira pass@k. Un *checkpoint* es una copia del modelo guardada en un momento del entrenamiento. pass@k mide el techo de lo que el modelo puede hacer, y seguir entrenando puede convertir ese techo en aciertos.
+- Si eliges el modelo de un proveedor para usarlo tal cual, que es lo habitual al construir un agente, mira pass^k y pass@1. Ese techo no lo vas a desbloquear tú.
 
 <Aside kind="propia">
-  Hay un caso intermedio. Si reintentar es barato y tienes un verificador que detecta el éxito, como los tests de un parche, pass@k se parece a lo que entregas: reintentas hasta que pasan. Si cada ejecución tiene que salir bien porque no hay verificador o la acción es irreversible, como un reembolso o un correo a un cliente, mira pass^k: la probabilidad de que *k* intentos independientes en la misma tarea salgan todos bien.
+  Hay un caso intermedio. Si reintentar es barato y tienes un verificador que detecta el éxito, como los tests de un parche, pass@k se parece a lo que entregas. Reintentas hasta que pasan. Si no hay verificador o la acción es irreversible, como un reembolso o un correo a un cliente, cada ejecución tiene que salir bien. Ahí mira pass^k. Yao y otros (2024) hacen el mismo contraste al presentar τ-⁠bench. Usan pass@k para generar código con buenos tests y pass^k para tareas como la atención al cliente.
 </Aside>
 
 <Exercise id="pass-k" title="Ejercicio: pass@k y pass^k sin desbordar">
-  Escribe `passK(n, c, k)`, que devuelve `{ passAtK, passHatK }` para una tarea con `n` ensayos y `c` aciertos. El código inicial copia las fórmulas con factoriales: con *n* = 10 acierta salvo en los casos límite, y con *n* = 200 devuelve `NaN`, porque 171! ya no cabe en un número de JavaScript y queda `Infinity / Infinity`.
+  Escribe `passK(n, c, k)`, que devuelve `{ passAtK, passHatK }` para una tarea con `n` ensayos y `c` aciertos. El código inicial copia las fórmulas con factoriales. Con *n* = 10 acierta salvo en los casos límite; con *n* = 200 devuelve `NaN`. El factorial 171! ya no cabe en un número de JavaScript y queda `Infinity / Infinity`. Chen y otros (2021) avisan de esa inestabilidad y calculan el producto término a término.
 
-  Escribe cada cociente de combinaciones como un producto de fracciones menores que 1. Por ejemplo, C(c, k) / C(n, k) = (c / n) · ((c − 1) / (n − 1)) · … con *k* factores. Cubre los casos límite (`c = 0`, `c = n`, `n − c < k`, `c < k`) y lanza un `RangeError` con entradas imposibles: valores no enteros, `k < 1`, `k > n`, `c < 0` o `c > n`.
+  Escribe cada cociente de combinaciones como un producto de fracciones menores que 1. Por ejemplo, C(c, k) / C(n, k) = (c / n) · ((c − 1) / (n − 1)) · … con *k* factores. Cubre los casos límite (`c = 0`, `c = n`, `n − c < k`, `c < k`). Con entradas imposibles (valores no enteros, `k < 1`, `k > n`, `c < 0` o `c > n`), lanza un `RangeError`.
 </Exercise>
 
 ## Tus propias evals
 
-Ningún benchmark público se parece tanto a tu tarea como tus propios casos. Una eval propia te sirve para elegir modelo y harness para tu despliegue, y para detectar regresiones cuando cambias cualquier pieza.
+Ningún benchmark público se parece tanto a tu tarea como tus propios casos. Grootendorst y Alammar (2026) consideran una eval propia la mejor señal que vas a tener. Te sirve para elegir modelo y harness para tu despliegue, y para detectar regresiones (algo que funcionaba y deja de funcionar) cuando cambias cualquier pieza. Estos pasos siguen el proceso que proponen:
 
-1. **Empieza ya, con 5 a 10 casos.** Dan señal de sobra para empezar, y es mejor empezar que acertar a la primera. Amplía el conjunto a medida que veas dónde falla el sistema.
-2. **Sácalos del uso real**, no de caminos felices inventados.
-3. **Incluye modos de fallo y casos límite**: el peso escrito como `"2,4 kg"`, el servicio de tarifas caído, una petición ambigua. Y casos de seguridad, que verás en el módulo 10.
-4. **Pon un evaluador a cada caso**, elegido por el tipo de salida.
-5. **Un agente nuevo por caso y por ensayo**, para que la memoria de uno no contamine al siguiente, y guarda la trayectoria completa.
-6. **Varios ensayos por caso**, e informa de pass@1 y pass^k.
-7. **Ejecútala en cada cambio**: prompt, modelo, herramienta o harness, como ejecutas los tests unitarios.
-8. **Apunta el coste** de cada ejecución.
+1. Empieza ya, con 5 a 10 casos. Según ellos, con eso tienes una señal útil, y empezar importa más que acertar a la primera. Amplía el conjunto a medida que veas dónde falla el sistema.
+2. Saca los casos del uso real y de datos reales, no de conversaciones inventadas en las que todo sale bien.
+3. Incluye modos de fallo y casos límite: el peso escrito como texto (`"2,4 kg"`) en vez de como número, el servicio de tarifas caído, una petición ambigua. Y casos de seguridad, que verás en el [módulo 10](#/modulo/seguridad-y-agentes-de-codigo).
+4. Pon un evaluador a cada caso, elegido por el tipo de salida.
+5. Crea un agente nuevo para cada caso y cada ensayo, con el historial vacío y sin nada guardado de ejecuciones anteriores. Así, lo que recordó en un caso no influye en el siguiente (la memoria a corto y largo plazo se explica en el [módulo 5](#/modulo/memoria-y-contexto)). Guarda la trayectoria completa de cada ensayo.
+6. Haz varios ensayos por caso e informa de pass@1 y pass^k.
+7. Ejecuta la eval en cada cambio de prompt, modelo, herramienta o harness, como ejecutas los tests unitarios.
+8. Apunta el coste de cada ejecución.
 
-Un caso puede ser tan sencillo como esto:
+Un caso puede ser tan sencillo como el de abajo, que repite la conversación del simulador del [módulo 4](#/modulo/el-harness). El cliente C-1042 pregunta por el envío de su último pedido a Valencia y, en el segundo turno, por Bilbao. En el ejemplo del curso, la tarifa a Bilbao es de 7,40 € y 3 días, y para darla el agente necesita recordar el pedido del primer turno.
 
 ```json
 {
-  "id": "envio-seguimiento-bilbao",
+  "id": "envio-bilbao-segundo-turno",
   "turnos": [
     "¿Cuánto me costaría enviar mi último pedido a Valencia? Mi número de cliente es C-1042.",
     "¿Y si lo envío a Bilbao?"
@@ -211,12 +243,12 @@ Un caso puede ser tan sencillo como esto:
     "respuesta_final_contiene": ["7,40"],
     "herramientas_llamadas": ["buscar_ultimo_pedido", "cotizar_envio"]
   },
-  "etiquetas": ["seguimiento", "contexto-entre-turnos"]
+  "etiquetas": ["pregunta-de-continuacion", "contexto-entre-turnos"]
 }
 ```
 
 <Aside kind="propia">
-  El formato del caso es nuestro; el libro usa una tarea con una respuesta esperada o una función que la comprueba. Lo importante es que la comprobación es programática, que mira también la trayectoria (qué herramientas se llamaron) y que las etiquetas te dejan ver los resultados por tipo de fallo. Este caso detecta el fallo del módulo 4: un harness que no conserva la conversación entre turnos.
+  El formato del caso es del curso. Grootendorst y Alammar (2026) usan casos con una tarea y una respuesta esperada, o con una tarea y una función que comprueba la respuesta. Aquí la comprobación es programática y mira también la trayectoria (qué herramientas se llamaron). Las etiquetas te dejan agrupar los resultados por tipo de fallo. Este caso detecta el fallo del módulo 4, el de un harness que no conserva el historial entre turnos.
 </Aside>
 
 <Quiz
@@ -232,9 +264,9 @@ Un caso puede ser tan sencillo como esto:
       ],
     },
     {
-      question: 'Dos agentes tienen el mismo pass@1. A: pass@5 = 0,90 y pass^5 = 0,20. B: pass@5 = 0,60 y pass^5 = 0,45. Cinco clientes seguidos hacen la misma reclamación, cada uno con un solo intento y sin verificador. ¿Qué agente tiene más probabilidad de resolver bien a los cinco?',
+      question: 'Dos agentes tienen el mismo pass@1. A: pass@5 = 0,90 y pass^5 = 0,20. B: pass@5 = 0,60 y pass^5 = 0,45. Cinco clientes seguidos hacen la misma reclamación, cada uno con un solo intento y sin nada que compruebe la respuesta antes de enviarla. ¿Qué agente tiene más probabilidad de resolver bien a los cinco?',
       options: [
-        { text: 'A, porque su pass@5 es mayor.', why: 'pass@5 es la probabilidad de que al menos uno de los cinco intentos salga bien. Aquí tienen que salir bien los cinco, y sin verificador ni siquiera sabrías cuál es el bueno.' },
+        { text: 'A, porque su pass@5 es mayor.', why: 'pass@5 es la probabilidad de que al menos uno de los cinco intentos salga bien. Aquí tienen que salir bien los cinco, y sin nada que compruebe las respuestas ni siquiera sabrías cuál es la buena.' },
         { text: 'B, porque su pass^5 es mayor.', correct: true, why: 'pass^5 es la probabilidad de que cinco intentos independientes en la misma tarea salgan todos bien: 0,45 en B frente a 0,20 en A.' },
         { text: 'Los dos igual: tienen el mismo pass@1.', why: 'pass@1 es la probabilidad de resolver bien a un cliente. Que salgan bien los cinco depende de cómo se reparten los aciertos entre tareas, y eso lo mide pass^5.' },
         { text: 'Ninguno hasta tener pass@10.', why: 'Más k en pass@k solo mide mejor el techo de capacidad. Lo que preguntas es si salen bien los cinco, y pass^5 ya lo responde.' },
@@ -245,15 +277,15 @@ Un caso puede ser tan sencillo como esto:
       options: [
         { text: 'Coincidencia exacta con una respuesta de referencia.', why: 'Hay muchas formas correctas de escribir la misma respuesta. La coincidencia exacta solo sirve para valores únicos.' },
         { text: 'Comprobar con código que cita el número de pedido y el importe.', why: 'Comprueba dos propiedades fáciles de codificar, no si la respuesta resuelve la reclamación y es adecuada. Sirve como comprobación adicional, pero no evalúa el texto.' },
-        { text: 'Un juez LLM con rúbrica y referencia.', correct: true, why: 'Es texto abierto: necesitas un juez. Una rúbrica, la información de referencia y un juez de otra familia que la del agente reducen sesgos conocidos, y antes de fiarte del juez lo validas con etiquetas humanas en una muestra.' },
+        { text: 'Un LLM como juez, con rúbrica y respuesta de referencia.', correct: true, why: 'Para texto abierto necesitas un juez. Una rúbrica, la información de referencia y un juez de otra familia que la del agente reducen sesgos conocidos, y antes de fiarte del juez lo validas con etiquetas humanas en una muestra.' },
         { text: 'Pedir al mismo modelo que la escribió que la puntúe del 1 al 10.', why: 'Un modelo tiende a preferir sus propias salidas, y una escala libre invita a notas arbitrarias.' },
       ],
     },
     {
-      question: 'Comparas v1 y v2 con un juez LLM, siempre con v2 en segunda posición, y v2 gana el 30 % de las veces. ¿Qué haces antes de descartar v2?',
+      question: 'Comparas v1 y v2 con un LLM como juez, siempre con v2 en segunda posición, y v2 gana el 30 % de las veces. ¿Qué haces antes de descartar v2?',
       options: [
         { text: 'Repetir la comparación con más preguntas, en el mismo orden.', why: 'Más datos con el mismo sesgo dan una cifra más precisa y igual de sesgada.' },
-        { text: 'Añadir al prompt del juez «sé imparcial con el orden».', why: 'Pedirlo no elimina el sesgo de forma fiable. Hay que diseñar la evaluación para que no dependa de él.' },
+        { text: 'Añadir al prompt del juez «sé imparcial con el orden».', why: 'Pedirlo no elimina el sesgo de forma fiable. El prompt de juez de Zheng y otros (2023) ya pide que el orden no influya, y aun así GPT-4 cambió de veredicto en un 35 % de los pares al intercambiarlo. Hay que diseñar la evaluación para que no dependa del sesgo.' },
         { text: 'Juzgar cada par en los dos órdenes y contar solo las victorias que se repiten.', correct: true, why: 'Es la forma de separar la preferencia del juez por una posición de su preferencia por una respuesta. Después, comprueba el resultado con etiquetas humanas en una muestra.' },
         { text: 'Usar como juez el mismo modelo que el agente, para que entienda su estilo.', why: 'Añade otro sesgo: la preferencia por las salidas de su propia familia.' },
       ],
@@ -262,7 +294,7 @@ Un caso puede ser tan sencillo como esto:
       question: 'Un proveedor publica un 78 % en SWE-bench Verified con su propio harness. Otro publica un 74 % con un harness mínimo común. ¿Qué puedes concluir de los modelos?',
       options: [
         { text: 'Que el primero es mejor modelo por 4 puntos.', why: 'Las cifras vienen de harnesses distintos, y el harness mueve la cifra con el modelo fijo.' },
-        { text: 'Todavía nada: las dos cifras vienen de montajes distintos.', correct: true, why: 'Una cifra es de un modelo con un harness y un protocolo, y aquí la diferencia puede deberse a cualquiera de ellos. Para comparar los modelos hacen falta el mismo harness, la misma variante y varias ejecuciones.' },
+        { text: 'Todavía nada: las dos cifras vienen de harnesses distintos.', correct: true, why: 'Una cifra es de un modelo con un harness y un protocolo, y aquí la diferencia puede deberse a cualquiera de ellos. Para comparar los modelos hacen falta el mismo harness, la misma variante y varias ejecuciones.' },
         { text: 'Que el segundo es mejor, porque saca casi lo mismo con menos ayuda.', why: 'Es una hipótesis razonable, pero no una conclusión: no sabes cómo le iría con el harness del otro.' },
         { text: 'Que son equivalentes, porque 4 puntos son ruido.', why: 'Sin varias ejecuciones y su dispersión no sabes si 4 puntos son ruido o no.' },
       ],
@@ -270,7 +302,7 @@ Un caso puede ser tan sencillo como esto:
     {
       question: 'En tu eval, una devolución tiene cinco pasos. En todos los ensayos, el agente completa los cuatro primeros y nunca emite el reembolso. ¿Qué cifra va en el titular?',
       options: [
-        { text: '0,8, el crédito parcial medio.', why: 'El cliente no ha recibido su dinero en ningún ensayo. El crédito parcial esconde un agente que nunca termina.' },
+        { text: '0,8, la puntuación parcial media.', why: 'El cliente no ha recibido su dinero en ningún ensayo. La puntuación parcial esconde un agente que nunca termina.' },
         { text: '0, porque la tarea no se completó en ningún ensayo.', correct: true, why: 'En tareas de varios pasos el titular es el éxito completo. El 0,8 va aparte, como diagnóstico de dónde se para.' },
         { text: '1, porque la trayectoria fue correcta en todos los pasos que hizo.', why: 'La trayectoria se evalúa aparte. Aquí falla el resultado.' },
       ],
@@ -282,12 +314,23 @@ Un caso puede ser tan sencillo como esto:
   items={[
     { title: 'Evaluating Large Language Models Trained on Code', by: 'Chen y otros, 2021', url: 'https://arxiv.org/abs/2107.03374', note: 'El artículo de Codex: el estimador sin sesgo de pass@k y su forma numéricamente estable.' },
     { title: 'τ-⁠bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains', by: 'Yao y otros, 2024', url: 'https://arxiv.org/abs/2406.12045', note: 'Introduce pass^k para medir la fiabilidad de agentes con herramientas.' },
-    { title: 'Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena', by: 'Zheng y otros, 2023', url: 'https://arxiv.org/abs/2306.05685', note: 'Sesgo de posición, de verbosidad y de autopreferencia en jueces LLM, y cómo mitigarlos.' },
-    { title: 'SWE Atlas: Benchmarking Coding Agents Beyond Issue Resolution', by: 'Raghavendra y otros, 2026', url: 'https://arxiv.org/abs/2605.08366', note: 'Cada modelo en su harness y en uno mínimo común; pass@1, pass@3 y pass^3.' },
+    { title: 'Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena', by: 'Zheng y otros, 2023', url: 'https://arxiv.org/abs/2306.05685', note: 'El sesgo de posición medido al intercambiar el orden, juzgar en los dos órdenes con empate si no coinciden, el prompt del juez y la coincidencia de GPT-4 con las personas.' },
+    { title: 'LLM Evaluators Recognize and Favor Their Own Generations', by: 'Panickssery y otros, 2024', url: 'https://arxiv.org/abs/2404.13076', note: 'Un juez puntúa más alto sus propias salidas, y la preferencia crece cuanto mejor las reconoce.' },
+    { title: 'Language Models Don’t Always Say What They Think: Unfaithful Explanations in Chain-of-Thought Prompting', by: 'Turpin y otros, 2023', url: 'https://arxiv.org/abs/2305.04388', note: 'El orden de las opciones empuja la respuesta y la explicación del modelo no lo menciona.' },
+    { title: 'SWE Atlas: Benchmarking Coding Agents Beyond Issue Resolution', by: 'Raghavendra y otros, 2026', url: 'https://arxiv.org/abs/2605.08366', note: 'Los mejores modelos en el harness de su fabricante y varios también en uno mínimo común (tabla 1), y pass@1, pass@3 y pass^3 por categoría (figura 12).' },
     { title: 'SWE-bench: Can Language Models Resolve Real-World GitHub Issues?', by: 'Jimenez y otros, 2023', url: 'https://arxiv.org/abs/2310.06770', note: 'Issues reales, parches y tests ocultos como evaluador.' },
-    { title: 'The Leaderboard Illusion', by: 'Singh y otros, 2025', url: 'https://arxiv.org/abs/2504.20879', note: 'Cómo se pueden distorsionar las clasificaciones independientes.' },
+    { title: 'Introducing SWE-bench Verified', by: 'OpenAI, 2024', url: 'https://openai.com/index/introducing-swe-bench-verified/', note: 'Las 500 tareas revisadas a mano y los dos grupos de tests que deciden si un parche resuelve la issue.' },
+    { title: 'Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces', by: 'Merrill y otros, 2026', url: 'https://arxiv.org/abs/2601.11868', note: 'Las 89 tareas de terminal de la versión 2.0 y por qué el rendimiento del modelo y el del harness son difíciles de separar.' },
+    { title: 'OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments', by: 'Xie y otros, 2024', url: 'https://arxiv.org/abs/2404.07972', note: 'Las 369 tareas en un ordenador real.' },
+    { title: 'GAIA: a benchmark for General AI Assistants', by: 'Mialon y otros, 2023', url: 'https://arxiv.org/abs/2311.12983', note: 'Las 466 preguntas del mundo real que exigen buscar en la web y usar herramientas.' },
+    { title: 'GPQA: A Graduate-Level Google-Proof Q&A Benchmark', by: 'Rein y otros, 2023', url: 'https://arxiv.org/abs/2311.12022', note: 'Las 448 preguntas de biología, física y química y el subconjunto Diamond.' },
+    { title: 'Measuring Massive Multitask Language Understanding', by: 'Hendrycks y otros, 2020', url: 'https://arxiv.org/abs/2009.03300', note: 'MMLU, el examen de opción múltiple de 57 materias.' },
+    { title: 'MMLU-Pro: A More Robust and Challenging Multi-Task Language Understanding Benchmark', by: 'Wang y otros, 2024', url: 'https://arxiv.org/abs/2406.01574', note: 'Diez opciones en vez de cuatro y la caída de precisión frente a MMLU.' },
+    { title: 'Time Travel in LLMs: Tracing Data Contamination in Large Language Models', by: 'Golchin y Surdeanu, 2023', url: 'https://arxiv.org/abs/2308.08493', note: 'Detectar contaminación en un modelo sin acceso a sus datos de entrenamiento.' },
+    { title: 'The Leaderboard Illusion', by: 'Singh y otros, 2025', url: 'https://arxiv.org/abs/2504.20879', note: 'Cómo las pruebas privadas y la publicación selectiva distorsionan Chatbot Arena.' },
     { title: 'GPT-6.2 Sol', by: 'OpenAI, documentación de modelos', url: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', note: 'Precios por millón de tokens usados en el ejemplo de coste.' },
     { title: 'GPT-6.2 Astra', by: 'OpenAI, documentación de modelos', url: 'https://developers.openai.com/api/docs/models/gpt-6.2-astra', note: 'Precios por millón de tokens usados en el ejemplo de coste.' },
-    { title: 'An Illustrated Guide to AI Agents', by: 'Grootendorst y Alammar, O’Reilly, 2026', url: 'https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents', note: 'Repositorio del libro; el capítulo 7 trata la evaluación.' },
+    { title: 'Models overview', by: 'Anthropic, documentación', url: 'https://platform.claude.com/docs/en/models/overview', note: 'Los identificadores de los modelos Claude, como claude-sonnet-5-5.' },
+    { title: 'An Illustrated Guide to AI Agents: Concepts and Code for Building Agents with LLMs, Tools, and Memory', by: 'Maarten Grootendorst y Jay Alammar, O’Reilly, 2026', url: 'https://www.oreilly.com/library/view/an-illustrated-guide/9798341662681/', note: 'De aquí vienen las cuatro medidas de un agente y el coste, la poca inversión en evaluación, las preguntas para leer un benchmark, la preferencia por benchmarks agénticos, el umbral de saturación, la elección del evaluador por tipo de salida, el experimento del juez sin rúbrica, el éxito completo como titular, los sesgos del juez y sus remedios, la regla para elegir entre pass@k y pass^k y el proceso para montar tus propias evals.' },
   ]}
 />

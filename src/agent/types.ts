@@ -1,8 +1,8 @@
 /**
  * Canonical message format used by every simulation in the course. It follows
  * the OpenAI-compatible Chat Completions shape that vLLM, llama.cpp, Ollama and
- * most hosted open-model APIs accept, which is the format the book recommends
- * normalising every provider into.
+ * most hosted open-model APIs accept, so every provider's response can be
+ * normalised into one type.
  */
 
 export type JsonValue = string | number | boolean | null | Array<JsonValue> | JsonObject
