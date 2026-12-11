@@ -189,12 +189,12 @@ Las peticiones de un agente suelen repetir el prompt de sistema, las definicione
   La caché guarda el cálculo de un prefijo: los primeros tokens, exactamente iguales y en el mismo orden. Desde el primer token distinto se recalcula todo lo que sigue. El resto puede coincidir con la llamada anterior y, aun así, se vuelve a calcular. Una hora distinta en la primera línea rompe la caché en cada llamada.
 </Predict>
 
-Al procesar un prompt, el modelo calcula para cada token unos valores intermedios que dependen de todos los tokens anteriores. Se llaman claves y valores (K y V), y para seguir este módulo no necesitas más detalle. Mientras genera una respuesta, el modelo los guarda en la **caché KV** para no recalcularlos en cada token nuevo. La **caché de prefijo** reutiliza ese cálculo entre peticiones. Si el comienzo de una petición es idéntico byte a byte al de una anterior, el proveedor recupera lo calculado y solo procesa lo nuevo. Los proveedores lo llaman *prompt caching*. Los tokens reutilizados se cobran con un descuento grande, y la respuesta empieza antes.
+Al procesar un prompt, el modelo calcula para cada token unos valores intermedios que dependen de todos los tokens anteriores. Se llaman claves y valores (K y V), y para seguir este módulo no necesitas más detalle. Mientras genera una respuesta, el modelo los guarda en la **caché KV** para no recalcularlos en cada token nuevo. La **caché de prefijo** reutiliza ese cálculo entre peticiones. Si el comienzo de una petición coincide con un prefijo que sigue en caché, el proveedor recupera ese cálculo y procesa el resto. Los proveedores lo llaman *prompt caching*. Los tokens reutilizados se cobran con un descuento grande, y la respuesta empieza antes.
 
 Para aprovecharla hay dos reglas:
 
 1. **Lo que quieres reutilizar tiene que ser idéntico.** Con los métodos actuales, cambiar un solo token rompe la caché a partir de él.
-2. **Lo nuevo se añade al final.** Así, en cada llamada todo lo anterior sale de la caché y solo se calcula lo último.
+2. **Lo nuevo se añade al final.** Así mantienes intacto el prefijo que podrías reutilizar.
 
 Ordena el contexto según la frecuencia con que cambia cada parte: primero lo más estable y al final lo más variable. Compactar significa resumir los turnos antiguos del historial, como en la sección sobre memoria a corto plazo.
 
@@ -204,7 +204,7 @@ Ordena el contexto según la frecuencia con que cambia cada parte: primero lo m�
 | Estable | De vez en cuando | El resumen de lo compactado, el plan de la tarea si el agente lo escribe ([módulo 6](#/modulo/razonar-planificar-corregir)), las preferencias del usuario |
 | Dinámica | En cada paso | Los mensajes recientes y los resultados de herramientas |
 
-Nada que cambie en cada llamada va dentro del prompt de sistema: ni horas, ni identificadores de petición, ni listas en orden aleatorio. Si el modelo necesita la hora, mándala en el mensaje nuevo, al final. No reordenes ni edites mensajes anteriores ni definiciones de herramientas a mitad de sesión. Al compactar, deja intacta la parte estática. Elimina mensajes de la parte dinámica y actualiza el resumen de la estable. La caché se rompe una vez, a partir del resumen. La parte estática sigue saliendo de la caché; desde la llamada siguiente, también se reutiliza el resumen nuevo.
+Nada que cambie en cada llamada va dentro del prompt de sistema: ni horas, ni identificadores de petición, ni listas en orden aleatorio. Si el modelo necesita la hora, mándala en el mensaje nuevo, al final. No reordenes ni edites mensajes anteriores ni definiciones de herramientas a mitad de sesión. Al compactar, deja intacta la parte estática. Elimina mensajes de la parte dinámica y actualiza el resumen de la estable. Si la parte estática sigue en caché, puedes reutilizarla. Si el resumen nuevo queda guardado, se puede reutilizar en la llamada siguiente.
 
 <Aside kind="libro">
   Consideran la gestión de la caché una restricción de diseño para los agentes, sobre todo los de código. Quien los construye decide cómo aprovechar la caché KV, que afecta a la velocidad y al coste de cada paso. También proponen separar el contexto en partes estática, estable y dinámica, y limitar la compactación a la parte dinámica.
@@ -212,14 +212,14 @@ Nada que cambie en cada llamada va dentro del prompt de sistema: ni horas, ni id
 
 El laboratorio recorre la conversación de la tienda llamada a llamada y usa los precios de GPT-6.2 Sol. Cada petición contiene bloques para las definiciones de herramientas, el prompt de sistema y los mensajes. La barra verde señala lo que sale de la caché. El resto se calcula de nuevo. La leyenda explica cada estado. Debajo aparecen los bloques en orden y el coste de cada llamada.
 
-<Figure caption="Pulsa «Siguiente llamada» varias veces y mira cómo crece la parte verde. Después prueba los cambios de uno en uno (la hora en el prompt de sistema, reordenar las herramientas, actualizar el resultado antiguo, compactar) y compara el coste de cada llamada. Prueba también a compactar con el resumen dentro del prompt de sistema. El laboratorio compara cada petición con todas las anteriores bloque a bloque, y un bloque con un solo carácter distinto cuenta entero como cambiado. Supone que ninguna entrada de la caché ha caducado, y envía primero las herramientas, después el prompt de sistema y después los mensajes, el orden que documenta Anthropic.">
+<Figure caption="Pulsa «Siguiente llamada» varias veces y mira cómo crece la parte verde. Después prueba los cambios de uno en uno (la hora en el prompt de sistema, reordenar las herramientas, actualizar el resultado antiguo, compactar) y compara el coste de cada llamada. Prueba también a compactar con el resumen dentro del prompt de sistema. El laboratorio supone un punto de corte al final de la entrada y que la caché no caduca. Compara los bloques con todas las peticiones anteriores y cuenta como cambiado un bloque si difiere en un solo carácter. Envía primero las herramientas, después el prompt de sistema y después los mensajes, el orden que documenta Anthropic.">
   <PrefixCacheLab />
 </Figure>
 
 Lo que muestra el laboratorio:
 
-- **Con la caché funcionando, cada llamada cuesta en torno a una décima parte** de lo que costaría sin ella, aunque el prompt no deje de crecer. Si llegas al final de la conversación sin cambiar nada, las 23 llamadas cuestan 0,00983 $ de entrada, frente a 0,08251 $ sin caché.
-- **Una caché rota sale más cara que no tener caché.** Con GPT-6.2 Sol, lo que no se lee de la caché se escribe en ella, a 1,25 veces el precio normal, y si la llamada siguiente vuelve a cambiar el principio, nunca se reutiliza.
+- **Reutilizar el prefijo reduce el coste total a cerca de una décima parte** en la conversación de ejemplo. Si llegas al final sin cambiar nada, las 23 llamadas cuestan 0,00983 $ de entrada, frente a 0,08251 $ sin caché.
+- **Pagar escrituras sin aprovecharlas puede encarecer la entrada.** Si activas la hora en el prompt de sistema, el prefijo común queda por debajo de 1024 tokens. Como el laboratorio pone el corte al final, toda entrada que alcanza el mínimo se escribe en caché a 1,25 veces el precio normal. La llamada siguiente vuelve a cambiar el principio y la escritura queda sin reutilizar.
 - **Dónde compactas importa.** Con el resumen en un mensaje aparte, la compactación rompe la caché una vez, a partir del resumen, y la parte estática sigue en verde. Con el resumen dentro del prompt de sistema, solo quedan iguales las herramientas, que no llegan al mínimo de 1024 tokens, y se recalcula todo.
 
 <Aside kind="actual" title="Dato con fecha: diciembre de 2026">
